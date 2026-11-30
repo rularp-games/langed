@@ -72,32 +72,6 @@ export function textSegments(value) {
   return segments
 }
 
-/** Текст без ссылок — для мест, где ссылки неуместны (карточка-ссылка): «Анна (vk.com/a), Иван» → «Анна, Иван». */
-export function textWithoutLinks(value) {
-  const text = textSegments(value)
-    .filter((segment) => segment.type === 'text')
-    .map((segment) => segment.text)
-    .join('')
-  return text
-    .split(/[\n,;]/)
-    .map((part) =>
-      part
-        .replace(/\(\s*\)/g, '')
-        .replace(/\s+/g, ' ')
-        .replace(/(?:\s+\.|[\s:—–-])+$/, '')
-        .replace(/^[\s.:—–-]+/, ''),
-    )
-    .filter(Boolean)
-    .join(', ')
-}
-
-/** Авторы игры одной строкой: пользователи-авторы, затем авторы текстом (без ссылок). */
-export function gameAuthorsLine(game) {
-  return [...(game.creators ?? []).map((creator) => creator.displayName), textWithoutLinks(game.authorsText)]
-    .filter(Boolean)
-    .join(', ')
-}
-
 /** Адрес, который можно поставить в href: только http(s). */
 export function safeHref(url) {
   return /^https?:\/\/\S+$/i.test(String(url ?? '').trim()) ? String(url).trim() : null

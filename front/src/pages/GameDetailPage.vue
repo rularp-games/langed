@@ -7,9 +7,11 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { groupEditions, parseAuthorsText } from '@/utils/authors'
 import { gameFacts, gameKind, safeHref } from '@/utils/game'
 import AuthorsText from '@/components/game/AuthorsText.vue'
 import GameRuns from '@/components/game/GameRuns.vue'
+import PersonLinks from '@/components/game/PersonLinks.vue'
 import PeopleEditor from '@/components/PeopleEditor.vue'
 import PosterImage from '@/components/PosterImage.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
@@ -36,8 +38,18 @@ usePageTitle(() => game.value?.name)
 const facts = computed(() => (game.value ? gameFacts(game.value) : []))
 const kind = computed(() => gameKind(game.value?.kind))
 const sourceHref = computed(() => safeHref(game.value?.sourceUrl))
-const authorsTitle = computed(() =>
-  game.value?.creators.length === 1 && !game.value.authorsText ? 'Автор' : 'Авторы',
+// «Авторы текстом» из импорта: строка авторов, ведущие по выпускам конвентов и прочий текст.
+const authorsInfo = computed(() => parseAuthorsText(game.value?.authorsText))
+const hasTextAuthors = computed(() =>
+  Boolean(authorsInfo.value.authors.length || authorsInfo.value.authorsText || authorsInfo.value.rest),
+)
+const authorsTitle = computed(() => {
+  const { authors, authorsText, rest } = authorsInfo.value
+  return (game.value?.creators.length ?? 0) + authors.length === 1 && !authorsText && !rest ? 'Автор' : 'Авторы'
+})
+// Выпуски с одинаковыми ведущими — одной строкой, чтобы одно имя не повторялось много раз.
+const hostGroups = computed(() =>
+  authorsInfo.value.hosts.map((group) => ({ title: group.title, rows: groupEditions(group.editions) })),
 )
 const deleting = ref(false)
 
@@ -159,7 +171,7 @@ async function removeGame() {
             </dl>
           </section>
 
-          <section v-if="game.creators.length || game.authorsText || game.canEdit" aria-labelledby="game-creators">
+          <section v-if="game.creators.length || hasTextAuthors || game.canEdit" aria-labelledby="game-creators">
             <h2 id="game-creators" class="game__aside-title">{{ authorsTitle }}</h2>
             <!-- Сначала пользователи портала (могут редактировать игру), затем авторы текстом. -->
             <PeopleEditor
@@ -171,13 +183,27 @@ async function removeGame() {
               :remove="removeCreator"
               add-label="Добавить автора"
               remove-title="Убрать автора?"
-              :empty-text="game.authorsText ? 'Пользователи портала не привязаны' : 'Авторы не указаны'"
+              :empty-text="hasTextAuthors ? 'Пользователи портала не привязаны' : 'Авторы не указаны'"
             />
-            <AuthorsText
-              v-if="game.authorsText"
-              :text="game.authorsText"
+            <div
+              v-if="hasTextAuthors"
+              class="game__authors-text"
               :class="{ 'game__authors-text--after': game.creators.length || game.canEdit }"
-            />
+            >
+              <PersonLinks v-if="authorsInfo.authors.length" :people="authorsInfo.authors" />
+              <AuthorsText v-if="authorsInfo.authorsText" :text="authorsInfo.authorsText" />
+              <AuthorsText v-if="authorsInfo.rest" :text="authorsInfo.rest" />
+            </div>
+          </section>
+
+          <section v-for="(group, index) in hostGroups" :key="group.title" :aria-labelledby="`game-hosts-${index}`">
+            <h2 :id="`game-hosts-${index}`" class="game__aside-title">{{ group.title }}</h2>
+            <dl class="game__hosts">
+              <div v-for="row in group.rows" :key="row.labels.join()">
+                <dt>{{ row.labels.join(' · ') }}</dt>
+                <dd><PersonLinks :people="row.people" as="span" /></dd>
+              </div>
+            </dl>
           </section>
 
           <a v-if="sourceHref" :href="sourceHref" target="_blank" rel="noopener noreferrer nofollow" class="game__source">
@@ -249,8 +275,25 @@ async function removeGame() {
 .game__facts {
   border-top: 1px solid var(--border);
 }
+.game__authors-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
 .game__authors-text--after {
   margin-top: var(--space-3);
+}
+.game__hosts {
+  border-top: 1px solid var(--border);
+}
+.game__hosts div {
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.game__hosts dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 .game__source {
   display: inline-flex;

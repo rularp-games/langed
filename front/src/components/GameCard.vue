@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
-import { DEFAULT_GAME_KIND, gameAuthorsLine, gameFacts, gameKind } from '@/utils/game'
+import { gameAuthorsShort } from '@/utils/authors'
+import { DEFAULT_GAME_KIND, gameFacts, gameKind } from '@/utils/game'
 import AppBadge from './ui/AppBadge.vue'
 import AppCard from './ui/AppCard.vue'
 import PosterImage from './PosterImage.vue'
@@ -11,8 +12,9 @@ const props = defineProps({
 })
 
 const facts = computed(() => gameFacts(props.game))
-// Карточка целиком — ссылка, поэтому ссылки из авторов текстом здесь не показываем.
-const creators = computed(() => gameAuthorsLine(props.game))
+// Только имена авторов, коротко и по границе слова: карточка целиком — ссылка,
+// поэтому ссылки из авторов текстом и ведущих конвентов здесь не показываем.
+const creators = computed(() => gameAuthorsShort(props.game))
 // Большинство игр каталога — КРИ: тип показываем только у остальных, чтобы не шуметь.
 const kind = computed(() => (props.game.kind && props.game.kind !== DEFAULT_GAME_KIND ? gameKind(props.game.kind) : null))
 </script>
@@ -67,12 +69,14 @@ const kind = computed(() => (props.game.kind && props.game.kind !== DEFAULT_GAME
   font-size: var(--text-md);
 }
 .game-card__creators {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   margin-top: calc(-1 * var(--space-1));
+  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--text-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .game-card__excerpt {
   display: -webkit-box;
