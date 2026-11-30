@@ -771,6 +771,57 @@ class ConventionAndVenueApiTests(ApiTestCase):
         detail = self.client.get(f'/api/conventions/{self.convention.id}/')
         self.assertEqual(detail.data['events_count'], 1)
 
+    def test_convention_order_and_event_dates(self):
+        """Сначала предстоящие и идущие (ближайшие первыми), затем прошедшие (недавние первыми), затем без проведений"""
+        today = timezone.localdate()
+
+        def convention(name, *ranges):
+            item = Convention.objects.create(name=name)
+            for start, end in ranges:
+                ConventionEvent.objects.create(
+                    convention=item, city=self.moscow,
+                    date_start=today + timedelta(days=start), date_end=today + timedelta(days=end),
+                )
+            return item
+
+        no_events = convention('Aaa без проведений')
+        old_past = convention('Bbb давний', (-400, -399))
+        recent_past = convention('Ccc недавний', (-60, -58), (-20, -19))
+        far = convention('Ddd далёкий', (-100, -99), (90, 92))
+        ongoing = convention('Eee идёт', (-1, 1), (30, 31))
+        soon = convention('Fff скоро', (3, 4), (200, 201))
+
+        response = self.client.get('/api/conventions/', {'page_size': 50})
+        self.assertEqual(ids(response), [
+            ongoing.id, soon.id, self.convention.id, far.id,
+            recent_past.id, self.convention_other.id, old_past.id,
+            no_events.id,
+        ])
+        items = {item['id']: item for item in response.data['results']}
+
+        def dates(start, end):
+            return {
+                'date_start': (today + timedelta(days=start)).isoformat(),
+                'date_end': (today + timedelta(days=end)).isoformat(),
+            }
+
+        self.assertEqual(items[ongoing.id]['next_event'], dates(-1, 1))
+        self.assertIsNone(items[ongoing.id]['last_event'])
+        self.assertEqual(items[far.id]['next_event'], dates(90, 92))
+        self.assertEqual(items[far.id]['last_event'], dates(-100, -99))
+        self.assertIsNone(items[recent_past.id]['next_event'])
+        self.assertEqual(items[recent_past.id]['last_event'], dates(-20, -19))
+        self.assertIsNone(items[no_events.id]['next_event'])
+        self.assertIsNone(items[no_events.id]['last_event'])
+
+        detail = self.client.get(f'/api/conventions/{far.id}/').data
+        self.assertEqual(detail['next_event'], dates(90, 92))
+        self.assertEqual(detail['last_event'], dates(-100, -99))
+
+        # Поиск не меняет порядок
+        response = self.client.get('/api/conventions/', {'search': 'Ё', 'page_size': 50})
+        self.assertEqual(ids(response), [ongoing.id, far.id, recent_past.id, no_events.id])
+
     def test_only_organizer_manages_organizers(self):
         url = f'/api/conventions/{self.convention.id}/add_organizer/'
         self.assertEqual(self.client.post(url, {'username': 'player'}).status_code, 403)

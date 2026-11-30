@@ -1,13 +1,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Globe, Link, MessagesSquare, Play, Plus, Send, Tent, Upload, Users } from '@lucide/vue'
+import { CalendarDays, Globe, Link, MessagesSquare, Play, Plus, Send, Tent, Upload, Users } from '@lucide/vue'
 import { conventionsApi } from '@/api/conventions'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useAuthDialog } from '@/composables/useAuthDialog'
 import { useQueryParam } from '@/composables/useQueryParam'
 import { useAuthStore } from '@/stores/auth'
 import { plural } from '@/utils/format'
+import { formatDateRange, todayKey } from '@/utils/datetime'
 import ConventionImportDialog from '@/components/convention/ConventionImportDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppPagination from '@/components/ui/AppPagination.vue'
@@ -45,6 +46,15 @@ const countLabel = computed(() => {
 })
 
 const eventsLabel = (count) => `${count} ${plural(count, ['проведение', 'проведения', 'проведений'])}`
+
+/** Строка с датами на карточке: идущее или ближайшее проведение, иначе последнее прошедшее. */
+function eventDatesLabel({ nextEvent, lastEvent }) {
+  if (nextEvent) {
+    const range = formatDateRange(nextEvent.dateStart, nextEvent.dateEnd)
+    return nextEvent.dateStart <= todayKey() ? `Идёт сейчас: ${range}` : `Ближайшее: ${range}`
+  }
+  return lastEvent ? `Последнее: ${formatDateRange(lastEvent.dateStart, lastEvent.dateEnd)}` : ''
+}
 
 function addConvention() {
   requireAuth(() => router.push({ name: 'convention-new' }), { reason: 'Войдите, чтобы добавить конвент.' })
@@ -99,6 +109,14 @@ const importOpen = ref(false)
               {{ convention.name }}
             </RouterLink>
           </h2>
+          <p
+            v-if="convention.nextEvent || convention.lastEvent"
+            class="convention-row__dates"
+            :class="{ 'is-upcoming': convention.nextEvent }"
+          >
+            <CalendarDays :size="14" aria-hidden="true" />
+            {{ eventDatesLabel(convention) }}
+          </p>
           <p v-if="convention.description" class="convention-row__description">{{ convention.description }}</p>
           <div v-if="convention.eventsCount || convention.links.length" class="convention-row__foot">
             <span v-if="convention.eventsCount" class="convention-row__count">{{ eventsLabel(convention.eventsCount) }}</span>
@@ -177,6 +195,16 @@ const importOpen = ref(false)
   position: absolute;
   inset: 0;
   border-radius: inherit;
+}
+.convention-row__dates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.convention-row__dates.is-upcoming {
+  color: var(--accent-text);
 }
 .convention-row__description {
   display: -webkit-box;

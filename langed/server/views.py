@@ -46,7 +46,9 @@ def custom_exception_handler(exc, context):
         status=status.HTTP_500_INTERNAL_SERVER_ERROR
     )
 
-from django.db.models import BooleanField, Exists, ExpressionWrapper, OuterRef, Prefetch, Q
+from django.db.models import (
+    BooleanField, Case, Exists, ExpressionWrapper, F, OuterRef, Prefetch, Q, Subquery, Value, When
+)
 from django.db.models.functions import Substr
 from .models import (
     Game, Run, Convention, ConventionEvent, City, ConventionLink, Venue, Room, Registration, Region,
@@ -798,6 +800,23 @@ class RoomViewSet(viewsets.ModelViewSet):
         return queryset.order_by('venue__name', 'name')
 
 
+def annotate_convention_event_dates(queryset):
+    """
+    Даты проведений конвента для списка: ближайшее предстоящее или идущее
+    (_next_event_start/_next_event_end) и последнее прошедшее (_last_event_start/_last_event_end).
+    """
+    today = timezone.localdate()
+    events = ConventionEvent.objects.filter(convention=OuterRef('pk'))
+    upcoming = events.filter(date_end__gte=today).order_by('date_start', 'date_end', 'id')
+    past = events.filter(date_end__lt=today).order_by('-date_end', '-date_start', '-id')
+    return queryset.annotate(
+        _next_event_start=Subquery(upcoming.values('date_start')[:1]),
+        _next_event_end=Subquery(upcoming.values('date_end')[:1]),
+        _last_event_start=Subquery(past.values('date_start')[:1]),
+        _last_event_end=Subquery(past.values('date_end')[:1]),
+    )
+
+
 class ConventionViewSet(viewsets.ModelViewSet):
     """API для конвентов (просмотр, создание, редактирование)"""
     serializer_class = ConventionSerializer
@@ -814,7 +833,20 @@ class ConventionViewSet(viewsets.ModelViewSet):
         # Поиск по названию (без учёта регистра и разницы ё/е)
         queryset = search_filter(queryset, self.request, ['name'])
 
-        return queryset.order_by('name', 'id')
+        # Сначала конвенты с предстоящим или идущим проведением (ближайшие первыми), затем
+        # прошедшие (недавние первыми), в конце — без проведений
+        queryset = annotate_convention_event_dates(queryset)
+        return queryset.order_by(
+            Case(
+                When(_next_event_start__isnull=False, then=Value(0)),
+                When(_last_event_end__isnull=False, then=Value(1)),
+                default=Value(2),
+            ),
+            F('_next_event_start').asc(nulls_last=True),
+            F('_last_event_end').desc(nulls_last=True),
+            F('_last_event_start').desc(nulls_last=True),
+            'name', 'id',
+        )
 
     def get_permissions(self):
         if self.action == 'import_csv':
