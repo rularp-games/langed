@@ -1,14 +1,16 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CalendarDays, Link, MapPin, Pencil, Ticket, Trash2 } from '@lucide/vue'
+import { CalendarDays, Link, MapPin, Pencil, Ticket, Trash2, TriangleAlert } from '@lucide/vue'
 import { runsApi } from '@/api/runs'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatDateTime, formatDuration, formatTimeRange } from '@/utils/datetime'
-import { gameFacts } from '@/utils/game'
+import { findEditionHosts, hasConventionHosts, parseAuthorsText } from '@/utils/authors'
+import GameMeta from '@/components/game/GameMeta.vue'
+import PersonLinks from '@/components/game/PersonLinks.vue'
 import PeopleEditor from '@/components/PeopleEditor.vue'
 import PosterImage from '@/components/PosterImage.vue'
 import RunRegistration from '@/components/run/RunRegistration.vue'
@@ -61,7 +63,21 @@ const venues = computed(() => {
 })
 const roomNames = computed(() => run.value.rooms.map((room) => room.name).join(', '))
 
-const facts = computed(() => (run.value?.game ? gameFacts(run.value.game) : []))
+// Мастера прогона конвента могут быть не привязаны, но названы в импортированном описании игры
+// («Ведущие на Кабинетко-Уикенде: … (КУ-14, 2026)»). Показываем их, только если выпуск
+// однозначно совпал с этим проведением по названию конвента и году; данные не додумываем.
+const authorsInfo = computed(() => parseAuthorsText(run.value?.game?.authorsText))
+const conventionHostsKnown = computed(
+  () => Boolean(run.value?.eventId) && hasConventionHosts(authorsInfo.value, run.value.conventionName),
+)
+const editionHosts = computed(() => {
+  if (!conventionHostsKnown.value || run.value.masters.length) return null
+  const year = Number(String(run.value.dateLocal ?? '').slice(0, 4))
+  return findEditionHosts(authorsInfo.value, { conventionName: run.value.conventionName, year })
+})
+const mastersTitle = computed(() =>
+  (run.value.masters.length || editionHosts.value?.people.length) === 1 ? 'Мастер' : 'Мастера',
+)
 const announcement = computed(() => run.value?.game?.announcement ?? '')
 const isLong = computed(() => announcement.value.length > ANNOUNCEMENT_LIMIT)
 const expanded = ref(false)
@@ -210,14 +226,18 @@ async function removeRun() {
 
           <section v-if="run.game" aria-labelledby="run-game">
             <h2 id="run-game">Об игре</h2>
-            <p class="run__game-link">
-              <RouterLink :to="{ name: 'game', params: { id: run.game.id } }">{{ run.game.name }}</RouterLink>
-              <span v-if="facts.length" class="run__facts">
-                <template v-for="(fact, index) in facts" :key="fact.key">
-                  <template v-if="index"> · </template>{{ fact.label.toLowerCase() }}: {{ fact.value }}
-                </template>
-              </span>
-            </p>
+            <div class="run__game-head">
+              <RouterLink :to="{ name: 'game', params: { id: run.game.id } }" class="run__game-link">
+                {{ run.game.name }}
+              </RouterLink>
+              <GameMeta :game="run.game">
+                <!-- Красные флаги ниже анонса; на телефоне до них далеко, поэтому здесь — ссылка-отметка. -->
+                <a v-if="run.game.redFlags" href="#run-red-flags" class="run__flags-mark">
+                  <TriangleAlert :size="12" aria-hidden="true" />
+                  Есть красные флаги
+                </a>
+              </GameMeta>
+            </div>
             <template v-if="announcement">
               <p :id="`run-announcement-${run.id}`" class="prose">{{ announcementText }}</p>
               <button
@@ -243,11 +263,10 @@ async function removeRun() {
         <aside class="run__aside">
           <RunRegistration :run="run" @update="applyRun" />
 
-          <section v-if="run.masters.length || run.canEdit" aria-labelledby="run-masters">
-            <h2 id="run-masters" class="run__aside-title">
-              {{ run.masters.length === 1 ? 'Мастер' : 'Мастера' }}
-            </h2>
+          <section v-if="run.masters.length || run.canEdit || editionHosts" aria-labelledby="run-masters">
+            <h2 id="run-masters" class="run__aside-title">{{ mastersTitle }}</h2>
             <PeopleEditor
+              v-if="run.masters.length || run.canEdit"
               :people="run.masters"
               :editable="run.canEdit"
               :min="1"
@@ -255,8 +274,12 @@ async function removeRun() {
               :remove="removeMaster"
               add-label="Добавить мастера"
               remove-title="Убрать мастера?"
-              empty-text="Мастера не указаны"
+              :empty-text="conventionHostsKnown ? 'Пользователи портала не привязаны' : 'Мастера не указаны'"
             />
+            <div v-if="editionHosts" class="run__hosts" :class="{ 'run__hosts--after': run.canEdit }">
+              <PersonLinks :people="editionHosts.people" />
+              <p class="run__note">По описанию игры: ведущие на {{ editionHosts.label }}</p>
+            </div>
           </section>
 
           <PosterImage
@@ -333,18 +356,44 @@ async function removeRun() {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-.run__game-link {
+.run__game-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
+  flex-direction: column;
+  gap: var(--space-2);
   margin-bottom: var(--space-3);
+}
+.run__game-link {
+  align-self: flex-start;
   font-weight: 600;
 }
-.run__facts {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 400;
+.run__flags-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  font-size: var(--text-xs);
+  font-weight: 550;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.run__flags-mark:hover {
+  color: var(--warning-text);
+  text-decoration: underline;
+}
+/* Шапка сайта закреплена: заголовок блока не должен уезжать под неё при переходе по ссылке. */
+.run__flags h2 {
+  scroll-margin-top: calc(var(--header-height) + var(--space-6));
+}
+.run__hosts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.run__hosts--after {
+  margin-top: var(--space-3);
 }
 .run__more {
   margin-top: var(--space-2);
