@@ -15,7 +15,8 @@ import {
 /**
  * Сетка одного дня: столбцы — помещения, ось времени слева, блоки прогонов по длительности,
  * общие события — полосой на всю ширину. Прокручивается по горизонтали внутри себя,
- * колонка времени «липкая».
+ * колонка времени «липкая». Прогон в нескольких соседних помещениях — одна широкая карточка,
+ * в несоседних — основная карточка и приглушённые продолжения (см. markMultiRoom).
  * В режиме editable блоки — кнопки (событие run / common), пустые ячейки добавляют прогон (add).
  */
 const props = defineProps({
@@ -49,13 +50,21 @@ const nowTop = computed(() => {
 const px = (value) => `${value}px`
 const offset = (minute) => px((minute - props.day.start) * PX_PER_MINUTE)
 
-function blockStyle(block) {
+/** Блоки столбца, кроме перекрытых широкой карточкой слева. */
+const columnBlocks = (column) => column.blocks.filter((block) => !block.covered)
+
+function blockStyle(block, index) {
   const { top, height: blockHeight } = blockBox(props.day, block.start, block.end)
+  // Широкая карточка (span > 1, всегда в одну дорожку) тянется на соседние столбцы:
+  // 100% — ширина своего столбца, плюс по 1px их левых границ (у первого столбца границы нет).
+  const span = block.span ?? 1
+  const width =
+    span > 1 ? `calc(${span} * 100% + ${index ? span - 1 : 0}px)` : `${100 / block.lanes}%`
   return {
     top: px(top),
     height: px(blockHeight),
     left: `${(block.lane / block.lanes) * 100}%`,
-    width: `${100 / block.lanes}%`,
+    width,
   }
 }
 
@@ -68,7 +77,14 @@ const timeRange = (item) => `${formatMinutes(item.start)}–${formatMinutes(item
 
 function blockTitle(block) {
   const masters = runMastersLabel(block.run)
-  return [timeRange(block), block.run.game?.name, masters && `Мастера: ${masters}`].filter(Boolean).join('\n')
+  return [
+    timeRange(block),
+    block.run.game?.name,
+    masters && `Мастера: ${masters}`,
+    block.continuation && 'Продолжение прогона из другого помещения',
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 function isConflict(run) {
@@ -123,7 +139,7 @@ const bandClickable = (band) => props.editable || Boolean(band.item.description)
 
         <component
           :is="editable ? 'button' : RouterLink"
-          v-for="block in column.blocks"
+          v-for="block in columnBlocks(column)"
           :key="block.run.id"
           v-bind="editable ? { type: 'button' } : { to: { name: 'run', params: { id: block.run.id } } }"
           class="sgrid__block"
@@ -131,32 +147,43 @@ const bandClickable = (band) => props.editable || Boolean(band.item.description)
             'is-mine': context.myRuns?.has(block.run.id),
             'is-conflict': isConflict(block.run),
             'is-narrow': block.lanes > 1,
+            'is-continuation': block.continuation,
           }"
-          :style="blockStyle(block)"
+          :style="blockStyle(block, index)"
           :title="blockTitle(block)"
+          :tabindex="block.continuation ? -1 : undefined"
+          :aria-hidden="block.continuation ? 'true' : undefined"
           @click="editable && emit('run', block.run)"
         >
-          <span class="sgrid__block-time">
-            {{ timeRange(block) }}
-            <span v-if="runSeatsShort(block.run)" class="sgrid__block-seats">
-              <Users :size="12" aria-hidden="true" />
-              <span class="visually-hidden">Занято мест: </span>{{ runSeatsShort(block.run) }}
+          <!-- Продолжение — тот же прогон, что и основная карточка: только время и название. -->
+          <template v-if="block.continuation">
+            <span class="sgrid__block-time">{{ timeRange(block) }}</span>
+            <span class="sgrid__block-name">{{ block.run.game?.name }}</span>
+            <span class="sgrid__block-note">продолжение</span>
+          </template>
+          <template v-else>
+            <span class="sgrid__block-time">
+              {{ timeRange(block) }}
+              <span v-if="runSeatsShort(block.run)" class="sgrid__block-seats">
+                <Users :size="12" aria-hidden="true" />
+                <span class="visually-hidden">Занято мест: </span>{{ runSeatsShort(block.run) }}
+              </span>
             </span>
-          </span>
-          <span class="sgrid__block-name">{{ block.run.game?.name }}</span>
-          <span v-if="runMastersLabel(block.run)" class="sgrid__block-masters">
-            <UserRound :size="12" aria-hidden="true" />
-            <span class="visually-hidden">Мастера: </span>{{ runMastersLabel(block.run) }}
-          </span>
-          <span class="sgrid__block-badges">
-            <AppBadge v-if="isConflict(block.run)" tone="danger">
-              <TriangleAlert :size="12" aria-hidden="true" />
-              Конфликт
-            </AppBadge>
-            <AppBadge v-for="badge in runBadges(block.run, context)" :key="badge.key" :tone="badge.tone">
-              {{ badge.label }}
-            </AppBadge>
-          </span>
+            <span class="sgrid__block-name">{{ block.run.game?.name }}</span>
+            <span v-if="runMastersLabel(block.run)" class="sgrid__block-masters">
+              <UserRound :size="12" aria-hidden="true" />
+              <span class="visually-hidden">Мастера: </span>{{ runMastersLabel(block.run) }}
+            </span>
+            <span class="sgrid__block-badges">
+              <AppBadge v-if="isConflict(block.run)" tone="danger">
+                <TriangleAlert :size="12" aria-hidden="true" />
+                Конфликт
+              </AppBadge>
+              <AppBadge v-for="badge in runBadges(block.run, context)" :key="badge.key" :tone="badge.tone">
+                {{ badge.label }}
+              </AppBadge>
+            </span>
+          </template>
         </component>
       </div>
 
@@ -317,6 +344,20 @@ const bandClickable = (band) => props.editable || Boolean(band.item.description)
 .sgrid__block.is-conflict {
   border-color: var(--danger-text);
   background-color: var(--danger-soft);
+}
+.sgrid__block.is-continuation {
+  border-style: dashed;
+  border-left-style: solid;
+  border-left-color: var(--border-strong);
+  background-color: var(--surface-2);
+  color: var(--text-muted);
+}
+.sgrid__block.is-continuation .sgrid__block-name {
+  font-weight: 550;
+}
+.sgrid__block-note {
+  color: var(--text-subtle);
+  font-style: italic;
 }
 .sgrid__block-time {
   display: flex;
