@@ -106,7 +106,7 @@ function addGame() {
           Добавить игру
         </AppButton>
       </template>
-      <SearchInput v-model="search" label="Поиск по играм" placeholder="Название игры" />
+      <SearchInput v-model="search" label="Поиск по играм" placeholder="Название, автор или описание" />
       <SegmentedControl v-model="kind" :options="KIND_OPTIONS" label="Тип игры" size="sm" />
       <SegmentedControl v-model="sort" :options="SORT_OPTIONS" label="Сортировка" size="sm" />
     </PageHeader>
@@ -127,7 +127,7 @@ function addGame() {
       :title="search ? 'Ничего не нашлось' : kindLabel ? 'Игр этого типа пока нет' : 'Игр пока нет'"
       :description="
         search
-          ? `По запросу «${search}»${kindLabel ? ` среди «${kindLabel}»` : ''} игр нет. Проверьте написание или попробуйте другое название.`
+          ? `По запросу «${search}»${kindLabel ? ` среди «${kindLabel}»` : ''} игр нет. Проверьте написание или поищите по автору.`
           : kindLabel
             ? `В каталоге пока нет игр типа «${kindLabel}».`
             : 'Добавьте первую игру в каталог.'

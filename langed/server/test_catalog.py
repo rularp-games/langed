@@ -1,19 +1,87 @@
 """
-Тесты каталога: естественная сортировка по названию у игр, конвентов и площадок
+Тесты каталога: поиск игр по названию, авторам и анонсу,
+естественная сортировка по названию у игр, конвентов и площадок
 """
 from importlib import import_module
 
 from django.apps import apps as django_apps
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from .models import City, Convention, Game, Venue
 from .sorting import natural_sort_key
 
+User = get_user_model()
+
+
+def ids(response):
+    return [item['id'] for item in response.data['results']]
+
 
 def names(response):
     return [item['name'] for item in response.data['results']]
 
+
+class GameSearchTests(TestCase):
+    """Поиск игр: название, затем авторы и создатели, затем анонс"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.author = User.objects.create(username='mokhov', first_name='Леонид', last_name='Мохов')
+        cls.nameless = User.objects.create(username='Звездочёт')
+        cls.by_name = Game.objects.create(name='Мохов и сыновья', kind='ttrpg')
+        cls.by_announcement = Game.objects.create(name='Подземка', announcement='По мотивам рассказов Мохова')
+        cls.by_text = Game.objects.create(name='Солнце', authors_text='Авторы: Леонид Мохов (https://vk.com/id1)')
+        cls.by_creator = Game.objects.create(name='Тёмный лес')
+        cls.by_creator.creators.add(cls.author)
+        cls.by_username = Game.objects.create(name='Обсерватория')
+        cls.by_username.creators.add(cls.nameless)
+        cls.unrelated = Game.objects.create(name='Другая игра', announcement='Ничего общего')
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def search(self, query, **params):
+        return self.client.get('/api/games/', {'search': query, **params})
+
+    def test_matches_authors_creators_and_announcement(self):
+        response = self.search('мохов')
+        self.assertEqual(response.data['count'], 4)
+        self.assertNotIn(self.unrelated.id, ids(response))
+
+    def test_rank_name_then_authors_then_announcement(self):
+        response = self.search('МОХОВ')
+        found = ids(response)
+        self.assertEqual(found[0], self.by_name.id)
+        self.assertEqual(set(found[1:3]), {self.by_text.id, self.by_creator.id})
+        self.assertEqual(found[3], self.by_announcement.id)
+
+    def test_rank_keeps_requested_order_inside_groups(self):
+        response = self.search('мохов', ordering='name')
+        self.assertEqual(
+            ids(response), [self.by_name.id, self.by_text.id, self.by_creator.id, self.by_announcement.id]
+        )
+        response = self.search('мохов', ordering='-name')
+        self.assertEqual(
+            ids(response), [self.by_name.id, self.by_creator.id, self.by_text.id, self.by_announcement.id]
+        )
+
+    def test_creator_full_name_and_yo(self):
+        self.assertEqual(set(ids(self.search('леонид мохов'))), {self.by_text.id, self.by_creator.id})
+        self.assertEqual(ids(self.search('темный')), [self.by_creator.id])
+
+    def test_username_only_when_name_is_empty(self):
+        self.assertEqual(ids(self.search('звездочет')), [self.by_username.id])
+        # У создателя с именем логин не ищется: на сайте показывается имя
+        self.assertNotIn(self.by_creator.id, ids(self.search('mokhov')))
+
+    def test_creator_match_does_not_duplicate_games(self):
+        coauthor = User.objects.create(username='co', first_name='Анна', last_name='Мохова')
+        self.by_creator.creators.add(coauthor)
+        response = self.search('мохов')
+        self.assertEqual(response.data['count'], 4)
+        self.assertEqual(len(ids(response)), 4)
 
 class NaturalSortKeyTests(TestCase):
 

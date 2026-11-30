@@ -47,9 +47,10 @@ def custom_exception_handler(exc, context):
     )
 
 from django.db.models import (
-    BooleanField, Case, Exists, ExpressionWrapper, F, OuterRef, Prefetch, Q, Subquery, Value, When
+    BooleanField, Case, CharField, Exists, ExpressionWrapper, F, IntegerField, OuterRef, Prefetch, Q, Subquery,
+    Value, When
 )
-from django.db.models.functions import Substr
+from django.db.models.functions import Concat, Substr
 from .models import (
     Game, Run, Convention, ConventionEvent, City, ConventionLink, Venue, Room, Registration, Region,
     CommonEvent, ConventionEventRegistration, date_outside_event_error, event_local_date
@@ -66,7 +67,8 @@ from .serializers import (
 )
 from .oidc import SESSION_PASSWORD_LOGIN
 from .filters import (
-    TRUE_VALUES, bool_param, choice_param, choices_list_param, count_subquery, int_param, search_filter
+    TRUE_VALUES, bool_param, choice_param, choices_list_param, count_subquery, int_param, search_condition,
+    search_filter, search_param
 )
 from .sorting import by_sort_name
 from .pagination import StandardPagination
@@ -203,6 +205,37 @@ class CityViewSet(viewsets.ModelViewSet):
         return [AllowAny()]
 
 
+def search_games(queryset, search):
+    """
+    Поиск игр: (queryset, выражение ранга либо None без поиска). Ранг 0 — совпадение в названии,
+    1 — в авторах текстом или именах создателей, 2 — только в анонсе.
+    """
+    if not search:
+        return queryset, None
+    queryset, by_name = search_condition(queryset, search, ['name'])
+    queryset, by_authors_text = search_condition(queryset, search, ['authors_text'])
+    queryset, by_announcement = search_condition(queryset, search, ['announcement'])
+
+    # Создатель с подходящим именем — подзапросом, без размножения строк игр.
+    # Имя — как display_name: «Имя Фамилия», а если оно пустое — логин.
+    creators = Game.creators.through.objects.filter(game_id=OuterRef('pk'))
+    full_name = Concat('user__first_name', Value(' '), 'user__last_name', output_field=CharField())
+    creators, by_full_name = search_condition(creators, search, [full_name], prefix='_search_creator')
+    creators, by_username = search_condition(creators, search, ['user__username'], prefix='_search_creator')
+    no_name = Q(user__first_name='', user__last_name='')
+    queryset = queryset.alias(_search_creators=Exists(creators.filter(by_full_name | (no_name & by_username))))
+    by_authors = by_authors_text | Q(_search_creators=True)
+
+    queryset = queryset.filter(by_name | by_authors | by_announcement)
+    rank = Case(
+        When(by_name, then=Value(0)),
+        When(by_authors, then=Value(1)),
+        default=Value(2),
+        output_field=IntegerField(),
+    )
+    return queryset, rank
+
+
 class GameViewSet(viewsets.ModelViewSet):
     """API для игр (просмотр, создание, редактирование)"""
     queryset = Game.objects.all()
@@ -225,13 +258,8 @@ class GameViewSet(viewsets.ModelViewSet):
             _announcement_head=Substr('announcement', 1, EXCERPT_SOURCE_LENGTH)
         )
 
-        # Поиск по названию (без учёта регистра и разницы ё/е)
-        queryset = search_filter(queryset, self.request, ['name'])
-
-        # Фильтр по типу игры: ?kind=larp или ?kind=larp,ttrpg; без параметра — все
-        kinds = choices_list_param(self.request, 'kind', GAME_KINDS)
-        if kinds is not None:
-            queryset = queryset.filter(kind__in=kinds)
+        # Поиск по названию, авторам и анонсу (без учёта регистра и разницы ё/е)
+        queryset, search_rank = search_games(queryset, search_param(self.request))
 
         # Фильтр по автору
         creator_id = int_param(self.request, 'creator')
@@ -244,10 +272,20 @@ class GameViewSet(viewsets.ModelViewSet):
                 return queryset.none()
             queryset = queryset.filter(creators=self.request.user)
 
+        # Фильтр по типу игры: ?kind=larp или ?kind=larp,ttrpg; без параметра — все
+        kinds = choices_list_param(self.request, 'kind', GAME_KINDS)
+        if kinds is not None:
+            queryset = queryset.filter(kind__in=kinds)
+
         ordering = choice_param(self.request, 'ordering', self.ORDERING_CHOICES, '-created_at')
         if ordering in ('name', '-name'):
             ordering = by_sort_name(descending=ordering.startswith('-'))
-        return queryset.order_by(ordering, 'id')
+        order = [ordering, 'id']
+        if search_rank is not None:
+            # При поиске сначала совпадения в названии, затем в авторах, затем в анонсе
+            queryset = queryset.alias(_search_rank=search_rank)
+            order.insert(0, '_search_rank')
+        return queryset.order_by(*order)
 
     def get_permissions(self):
         if self.action == 'import_csv':
