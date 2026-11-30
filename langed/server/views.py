@@ -46,7 +46,9 @@ def custom_exception_handler(exc, context):
         status=status.HTTP_500_INTERNAL_SERVER_ERROR
     )
 
-from django.db.models import BooleanField, Exists, ExpressionWrapper, OuterRef, Prefetch, Q
+from django.db.models import (
+    BooleanField, Case, Exists, ExpressionWrapper, F, OuterRef, Prefetch, Q, Subquery, Value, When
+)
 from django.db.models.functions import Substr
 from .models import (
     Game, Run, Convention, ConventionEvent, City, ConventionLink, Venue, Room, Registration, Region,
@@ -59,10 +61,12 @@ from .serializers import (
     VenueSerializer, RoomSerializer, RegistrationSerializer,
     ConventionScheduleSerializer, ScheduleRunSerializer,
     CommonEventSerializer, ConventionEventRegistrationSerializer,
-    EXCERPT_SOURCE_LENGTH, can_manage_event, can_manage_run_registrations
+    EXCERPT_SOURCE_LENGTH, can_edit_game, can_manage_event, can_manage_run_registrations
 )
 from .oidc import SESSION_PASSWORD_LOGIN
-from .filters import TRUE_VALUES, bool_param, choice_param, choices_list_param, count_subquery, int_param
+from .filters import (
+    TRUE_VALUES, bool_param, choice_param, choices_list_param, count_subquery, int_param, search_filter
+)
 from .pagination import StandardPagination
 
 TIME_CHOICES = ('upcoming', 'past', 'all')
@@ -219,10 +223,8 @@ class GameViewSet(viewsets.ModelViewSet):
             _announcement_head=Substr('announcement', 1, EXCERPT_SOURCE_LENGTH)
         )
 
-        # Поиск по названию
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(name__icontains=search)
+        # Поиск по названию (без учёта регистра и разницы ё/е)
+        queryset = search_filter(queryset, self.request, ['name'])
 
         # Фильтр по типу игры: ?kind=larp или ?kind=larp,ttrpg; без параметра — все
         kinds = choices_list_param(self.request, 'kind', GAME_KINDS)
@@ -254,11 +256,10 @@ class GameViewSet(viewsets.ModelViewSet):
         return [AllowAny()]
 
     def check_object_permissions(self, request, obj):
-        """Проверяем, что пользователь — создатель игры или staff"""
+        """Проверяем, что пользователь — создатель игры или администратор (staff, суперпользователь)"""
         super().check_object_permissions(request, obj)
         if request.method in ['PUT', 'PATCH', 'DELETE'] or self.action in ['add_creator', 'remove_creator']:
-            if not request.user.is_staff and request.user not in obj.creators.all():
-                from rest_framework.exceptions import PermissionDenied
+            if not can_edit_game(request.user, obj):
                 raise PermissionDenied('Только создатель игры может её редактировать')
     
     def perform_create(self, serializer):
@@ -761,10 +762,8 @@ class VenueViewSet(viewsets.ModelViewSet):
         if self.action != 'list':
             return queryset
 
-        # Поиск по названию и адресу
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(Q(name__icontains=search) | Q(address__icontains=search))
+        # Поиск по названию и адресу (без учёта регистра и разницы ё/е)
+        queryset = search_filter(queryset, self.request, ['name', 'address'])
 
         # Фильтр по городу
         city_id = int_param(self.request, 'city')
@@ -803,6 +802,23 @@ class RoomViewSet(viewsets.ModelViewSet):
         return queryset.order_by('venue__name', 'name')
 
 
+def annotate_convention_event_dates(queryset):
+    """
+    Даты проведений конвента для списка: ближайшее предстоящее или идущее
+    (_next_event_start/_next_event_end) и последнее прошедшее (_last_event_start/_last_event_end).
+    """
+    today = timezone.localdate()
+    events = ConventionEvent.objects.filter(convention=OuterRef('pk'))
+    upcoming = events.filter(date_end__gte=today).order_by('date_start', 'date_end', 'id')
+    past = events.filter(date_end__lt=today).order_by('-date_end', '-date_start', '-id')
+    return queryset.annotate(
+        _next_event_start=Subquery(upcoming.values('date_start')[:1]),
+        _next_event_end=Subquery(upcoming.values('date_end')[:1]),
+        _last_event_start=Subquery(past.values('date_start')[:1]),
+        _last_event_end=Subquery(past.values('date_end')[:1]),
+    )
+
+
 class ConventionViewSet(viewsets.ModelViewSet):
     """API для конвентов (просмотр, создание, редактирование)"""
     serializer_class = ConventionSerializer
@@ -816,12 +832,23 @@ class ConventionViewSet(viewsets.ModelViewSet):
 
         queryset = queryset.annotate(_events_count=count_subquery(ConventionEvent.objects.all(), 'convention'))
 
-        # Поиск по названию
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(name__icontains=search)
+        # Поиск по названию (без учёта регистра и разницы ё/е)
+        queryset = search_filter(queryset, self.request, ['name'])
 
-        return queryset.order_by('name', 'id')
+        # Сначала конвенты с предстоящим или идущим проведением (ближайшие первыми), затем
+        # прошедшие (недавние первыми), в конце — без проведений
+        queryset = annotate_convention_event_dates(queryset)
+        return queryset.order_by(
+            Case(
+                When(_next_event_start__isnull=False, then=Value(0)),
+                When(_last_event_end__isnull=False, then=Value(1)),
+                default=Value(2),
+            ),
+            F('_next_event_start').asc(nulls_last=True),
+            F('_last_event_end').desc(nulls_last=True),
+            F('_last_event_start').desc(nulls_last=True),
+            'name', 'id',
+        )
 
     def get_permissions(self):
         if self.action == 'import_csv':

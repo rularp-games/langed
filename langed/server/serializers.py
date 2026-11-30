@@ -59,6 +59,20 @@ def get_request_user(serializer):
     return request.user
 
 
+def has_staff_rights(user):
+    """Администратор портала (staff или суперпользователь): правит и удаляет любые записи"""
+    return bool(user and user.is_authenticated and (user.is_staff or user.is_superuser))
+
+
+def can_edit_game(user, game):
+    """Может ли пользователь редактировать и удалять игру: автор игры или администратор"""
+    if user is None or not user.is_authenticated:
+        return False
+    if has_staff_rights(user):
+        return True
+    return user in game.creators.all()
+
+
 def is_event_organizer(user, event):
     """
     Является ли пользователь организатором проведения или его конвента.
@@ -322,12 +336,7 @@ class GameListSerializer(serializers.ModelSerializer):
 
     def get_can_edit(self, obj):
         """Проверяем, может ли текущий пользователь редактировать игру"""
-        user = get_request_user(self)
-        if user is None:
-            return False
-        if user.is_staff:
-            return True
-        return user in obj.creators.all()
+        return can_edit_game(get_request_user(self), obj)
 
 
 class GameCompactSerializer(serializers.ModelSerializer):
@@ -376,12 +385,7 @@ class GameSerializer(serializers.ModelSerializer):
     
     def get_can_edit(self, obj):
         """Проверяем, может ли текущий пользователь редактировать игру"""
-        request = self.context.get('request')
-        if not request or not request.user.is_authenticated:
-            return False
-        if request.user.is_staff:
-            return True
-        return request.user in obj.creators.all()
+        return can_edit_game(get_request_user(self), obj)
 
     def validate_poster(self, value):
         """Постер — JPEG, PNG или WebP не больше 5 МБ"""
@@ -446,16 +450,46 @@ class ConventionSerializer(serializers.ModelSerializer):
     """Сериализатор конвента (без дат - просто справочник)"""
     organizers = UserPublicSerializer(many=True, read_only=True)
     events_count = serializers.SerializerMethodField()
+    next_event = serializers.SerializerMethodField()
+    last_event = serializers.SerializerMethodField()
     links = ConventionLinkSerializer(many=True, read_only=True)
     can_edit = serializers.SerializerMethodField()
     
     class Meta:
         model = Convention
         fields = [
-            'id', 'name', 'organizers', 'description', 'source_url', 'events_count', 'links',
+            'id', 'name', 'organizers', 'description', 'source_url', 'events_count',
+            'next_event', 'last_event', 'links',
             'can_edit', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'organizers', 'created_at', 'updated_at', 'can_edit']
+
+    def event_dates(self, obj, prefix):
+        """
+        Даты проведения {date_start, date_end} или None. В списке берутся из аннотаций
+        _<prefix>_event_start/_end, иначе — запросом.
+        """
+        start_attr = f'_{prefix}_event_start'
+        if hasattr(obj, start_attr):
+            start, end = getattr(obj, start_attr), getattr(obj, f'_{prefix}_event_end')
+        else:
+            today = django_timezone.localdate()
+            if prefix == 'next':
+                event = obj.events.filter(date_end__gte=today).order_by('date_start', 'date_end', 'id').first()
+            else:
+                event = obj.events.filter(date_end__lt=today).order_by('-date_end', '-date_start', '-id').first()
+            start, end = (event.date_start, event.date_end) if event else (None, None)
+        if start is None:
+            return None
+        return {'date_start': start.isoformat(), 'date_end': end.isoformat()}
+
+    def get_next_event(self, obj):
+        """Ближайшее предстоящее или идущее сейчас проведение"""
+        return self.event_dates(obj, 'next')
+
+    def get_last_event(self, obj):
+        """Последнее прошедшее проведение"""
+        return self.event_dates(obj, 'last')
 
     def get_events_count(self, obj):
         """Количество проведений конвента"""

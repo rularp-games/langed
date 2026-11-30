@@ -13,7 +13,16 @@ export const LINK_TYPES = [
   { value: 'other', label: 'Другое' },
 ]
 
-/** Конвент: {id, name, description, organizers[], eventsCount, links[], canEdit, createdAt, updatedAt}. */
+/** Даты проведения {dateStart, dateEnd} ('YYYY-MM-DD') или null. */
+function normalizeEventDates(raw) {
+  return raw ? { dateStart: raw.date_start, dateEnd: raw.date_end } : null
+}
+
+/**
+ * Конвент: {id, name, description, organizers[], eventsCount, nextEvent, lastEvent, links[], canEdit,
+ * createdAt, updatedAt}. nextEvent — ближайшее предстоящее или идущее проведение, lastEvent — последнее
+ * прошедшее: {dateStart, dateEnd} или null.
+ */
 export function normalizeConvention(raw) {
   if (!raw) return null
   return {
@@ -22,6 +31,8 @@ export function normalizeConvention(raw) {
     description: raw.description ?? '',
     organizers: normalizePeople(raw.organizers),
     eventsCount: raw.events_count ?? 0,
+    nextEvent: normalizeEventDates(raw.next_event),
+    lastEvent: normalizeEventDates(raw.last_event),
     links: (raw.links ?? []).map(normalizeLink),
     canEdit: Boolean(raw.can_edit),
     createdAt: raw.created_at ?? null,
@@ -40,7 +51,8 @@ function linkPayload(data) {
 
 export const conventionsApi = {
   /**
-   * @param {{page?, pageSize?, search?}} [filters]  сортировка — по названию
+   * @param {{page?, pageSize?, search?}} [filters]  сначала конвенты с предстоящим или идущим проведением
+   *   (ближайшие первыми), затем прошедшие (недавние первыми), в конце — без проведений
    * @returns {Promise<{count:number, hasNext:boolean, hasPrevious:boolean, items:object[]}>}
    */
   async list({ page = 1, pageSize = 24, search = '' } = {}, options) {

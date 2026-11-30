@@ -1,11 +1,14 @@
 """
 Разбор параметров фильтрации списков и вспомогательные выражения для запросов
 """
-from django.db.models import Count, IntegerField, OuterRef, Subquery
-from django.db.models.functions import Coalesce
+from django.db.models import Count, Func, IntegerField, OuterRef, Q, Subquery, TextField, Value
+from django.db.models.functions import Coalesce, Lower, Replace
 from rest_framework.exceptions import ValidationError
 
 TRUE_VALUES = {'1', 'true', 'yes', 'on'}
+
+# Имя функции SQLite для SearchFold (регистрируется в server.apps при подключении к БД)
+SQLITE_SEARCH_FOLD = 'langed_search_fold'
 
 
 def int_param(request, name):
@@ -67,3 +70,41 @@ def count_subquery(queryset, outer_field):
         ),
         0,
     )
+
+
+def fold_search_text(value):
+    """Текст для поиска: нижний регистр, ё → е («Звёзды» и «звезды» совпадают)"""
+    return (value or '').lower().replace('ё', 'е')
+
+
+class SearchFold(Func):
+    """
+    Поле в виде для поиска — как fold_search_text: LOWER и замена ё на е.
+    В PostgreSQL — REPLACE(LOWER(поле), 'ё', 'е'). LOWER в SQLite меняет регистр только
+    у латиницы, поэтому там вызывается функция на Python (см. server.apps).
+    """
+    arity = 1
+    output_field = TextField()
+
+    def as_sql(self, compiler, connection, **extra_context):
+        expression = Replace(Lower(self.source_expressions[0]), Value('ё'), Value('е'))
+        return compiler.compile(expression)
+
+    def as_sqlite(self, compiler, connection, **extra_context):
+        return super().as_sql(compiler, connection, function=SQLITE_SEARCH_FOLD, **extra_context)
+
+
+def search_filter(queryset, request, fields):
+    """
+    Поиск по параметру search в полях fields: без учёта регистра и разницы ё/е.
+    Без параметра queryset возвращается как есть.
+    """
+    search = fold_search_text(request.query_params.get('search', '').strip())
+    if not search:
+        return queryset
+    condition = Q()
+    for field in fields:
+        alias = f'_search_{field}'
+        queryset = queryset.alias(**{alias: SearchFold(field)})
+        condition |= Q(**{f'{alias}__contains': search})
+    return queryset.filter(condition)

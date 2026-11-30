@@ -246,6 +246,20 @@ class GameApiTests(ApiTestCase):
         response = self.client.get('/api/games/?ordering=created_at')
         self.assertEqual(ids(response), [self.game_other.id, self.game.id])
 
+    def test_search_ignores_yo_and_case(self):
+        game = Game.objects.create(name='Звёзды, огонь и лёд')
+        for query in ('звезды', 'ЗВЁЗДЫ', 'Звезды', 'огонь и лед', 'ЛЁД'):
+            with self.subTest(query=query):
+                self.assertEqual(ids(self.client.get('/api/games/', {'search': query})), [game.id])
+        Game.objects.create(name='ЁЛКА')
+        self.assertEqual(self.client.get('/api/games/', {'search': 'елка'}).data['count'], 1)
+        self.assertEqual(self.client.get('/api/games/', {'search': 'звездочёт'}).data['count'], 0)
+
+    def test_search_escapes_like_wildcards(self):
+        game = Game.objects.create(name='100% правды')
+        self.assertEqual(ids(self.client.get('/api/games/', {'search': '100%'})), [game.id])
+        self.assertEqual(self.client.get('/api/games/', {'search': '_'}).data['count'], 0)
+
     def test_invalid_ordering(self):
         response = self.client.get('/api/games/?ordering=announcement')
         self.assertEqual(response.status_code, 400)
@@ -282,6 +296,35 @@ class GameApiTests(ApiTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data['creators']), 1)
+
+    def test_admins_edit_and_delete_any_game(self):
+        """Staff и суперпользователь правят и удаляют любую игру, в том числе импортированную без авторов"""
+        superuser = User.objects.create(username='root', is_superuser=True)
+        for admin in (self.staff, superuser):
+            with self.subTest(user=admin.username):
+                game = Game.objects.create(name='Imported game')
+                url = f'/api/games/{game.id}/'
+                self.login(admin)
+                self.assertTrue(self.client.get(url).data['can_edit'])
+                response = self.client.get('/api/games/?search=imported')
+                self.assertTrue(response.data['results'][0]['can_edit'])
+                response = self.client.patch(url, {'name': 'Renamed game'}, format='json')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['name'], 'Renamed game')
+                response = self.client.post(f'{url}add_creator/', {'username': 'player'})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.client.delete(url).status_code, 204)
+                self.assertFalse(Game.objects.filter(pk=game.pk).exists())
+
+    def test_creator_rights_are_unchanged(self):
+        url = f'/api/games/{self.game.id}/'
+        self.login(self.stranger)
+        self.assertFalse(self.client.get(url).data['can_edit'])
+        self.assertEqual(self.client.patch(url, {'name': 'Чужая'}, format='json').status_code, 403)
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.login(self.master)
+        self.assertTrue(self.client.get(url).data['can_edit'])
+        self.assertEqual(self.client.patch(url, {'name': 'Своя'}, format='json').status_code, 200)
 
 
 class RunListTests(ApiTestCase):
@@ -712,6 +755,12 @@ class ConventionAndVenueApiTests(ApiTestCase):
         response = self.client.get('/api/conventions/?search=alpha')
         self.assertEqual(ids(response), [self.convention.id])
 
+    def test_convention_search_ignores_yo_and_case(self):
+        convention = Convention.objects.create(name='Зимний Ёжик')
+        for query in ('ежик', 'ЁЖИК', 'зимний ёж'):
+            with self.subTest(query=query):
+                self.assertEqual(ids(self.client.get('/api/conventions/', {'search': query})), [convention.id])
+
     def test_convention_item(self):
         response = self.client.get('/api/conventions/')
         self.assertEqual(ids(response), [self.convention.id, self.convention_other.id])
@@ -721,6 +770,57 @@ class ConventionAndVenueApiTests(ApiTestCase):
         self.assertEqual(item['organizers'], [{'id': self.conv_organizer.id, 'display_name': 'conv_organizer'}])
         detail = self.client.get(f'/api/conventions/{self.convention.id}/')
         self.assertEqual(detail.data['events_count'], 1)
+
+    def test_convention_order_and_event_dates(self):
+        """Сначала предстоящие и идущие (ближайшие первыми), затем прошедшие (недавние первыми), затем без проведений"""
+        today = timezone.localdate()
+
+        def convention(name, *ranges):
+            item = Convention.objects.create(name=name)
+            for start, end in ranges:
+                ConventionEvent.objects.create(
+                    convention=item, city=self.moscow,
+                    date_start=today + timedelta(days=start), date_end=today + timedelta(days=end),
+                )
+            return item
+
+        no_events = convention('Aaa без проведений')
+        old_past = convention('Bbb давний', (-400, -399))
+        recent_past = convention('Ccc недавний', (-60, -58), (-20, -19))
+        far = convention('Ddd далёкий', (-100, -99), (90, 92))
+        ongoing = convention('Eee идёт', (-1, 1), (30, 31))
+        soon = convention('Fff скоро', (3, 4), (200, 201))
+
+        response = self.client.get('/api/conventions/', {'page_size': 50})
+        self.assertEqual(ids(response), [
+            ongoing.id, soon.id, self.convention.id, far.id,
+            recent_past.id, self.convention_other.id, old_past.id,
+            no_events.id,
+        ])
+        items = {item['id']: item for item in response.data['results']}
+
+        def dates(start, end):
+            return {
+                'date_start': (today + timedelta(days=start)).isoformat(),
+                'date_end': (today + timedelta(days=end)).isoformat(),
+            }
+
+        self.assertEqual(items[ongoing.id]['next_event'], dates(-1, 1))
+        self.assertIsNone(items[ongoing.id]['last_event'])
+        self.assertEqual(items[far.id]['next_event'], dates(90, 92))
+        self.assertEqual(items[far.id]['last_event'], dates(-100, -99))
+        self.assertIsNone(items[recent_past.id]['next_event'])
+        self.assertEqual(items[recent_past.id]['last_event'], dates(-20, -19))
+        self.assertIsNone(items[no_events.id]['next_event'])
+        self.assertIsNone(items[no_events.id]['last_event'])
+
+        detail = self.client.get(f'/api/conventions/{far.id}/').data
+        self.assertEqual(detail['next_event'], dates(90, 92))
+        self.assertEqual(detail['last_event'], dates(-100, -99))
+
+        # Поиск не меняет порядок
+        response = self.client.get('/api/conventions/', {'search': 'Ё', 'page_size': 50})
+        self.assertEqual(ids(response), [ongoing.id, far.id, recent_past.id, no_events.id])
 
     def test_only_organizer_manages_organizers(self):
         url = f'/api/conventions/{self.convention.id}/add_organizer/'
@@ -733,6 +833,12 @@ class ConventionAndVenueApiTests(ApiTestCase):
     def test_venue_search(self):
         self.assertEqual(ids(self.client.get('/api/venues/?search=loft')), [self.venue.id])
         self.assertEqual(ids(self.client.get('/api/venues/?search=kremlin')), [self.venue_kazan.id])
+
+    def test_venue_search_ignores_yo_and_case(self):
+        venue = Venue.objects.create(name='Клуб «Пчёлка»', address='ул. Королёва, 5', city=self.moscow)
+        for query in ('пчелка', 'ПЧЁЛКА', 'королева', 'УЛ. КОРОЛЁВА'):
+            with self.subTest(query=query):
+                self.assertEqual(ids(self.client.get('/api/venues/', {'search': query})), [venue.id])
 
     def test_venue_city_filter(self):
         response = self.client.get(f'/api/venues/?city={self.kazan.id}')
