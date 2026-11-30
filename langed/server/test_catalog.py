@@ -1,5 +1,5 @@
 """
-Тесты каталога: поиск игр по названию, авторам и анонсу,
+Тесты каталога: поиск игр по названию, авторам и анонсу, счётчик всех типов,
 естественная сортировка по названию у игр, конвентов и площадок
 """
 from importlib import import_module
@@ -82,6 +82,20 @@ class GameSearchTests(TestCase):
         response = self.search('мохов')
         self.assertEqual(response.data['count'], 4)
         self.assertEqual(len(ids(response)), 4)
+
+    def test_total_all_with_kind_filter(self):
+        response = self.search('мохов', kind='larp')
+        self.assertEqual(response.data['count'], 3)
+        self.assertEqual(response.data['total_all'], 4)
+        response = self.client.get('/api/games/', {'kind': 'ttrpg'})
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['total_all'], Game.objects.count())
+
+    def test_no_total_all_without_kind_filter(self):
+        response = self.client.get('/api/games/')
+        self.assertNotIn('total_all', response.data)
+        self.assertEqual(response.data['count'], Game.objects.count())
+
 
 class NaturalSortKeyTests(TestCase):
 

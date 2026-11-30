@@ -1,11 +1,19 @@
+import { plural } from './format.js'
+
 /**
  * Типы игры (как в модели Game.kind): value — код в API, label — короткое название для бейджей
- * и фильтров, title — полное название для подсказок.
+ * и фильтров, title — полное название для подсказок, counted — формы для счётчика
+ * («1 другая игра», «3 другие игры», «5 других игр»); у аббревиатур формы не нужны.
  */
 export const GAME_KINDS = [
   { value: 'larp', label: 'КРИ', title: 'Кабинетная ролевая игра' },
   { value: 'ttrpg', label: 'НРИ', title: 'Настольная ролевая игра' },
-  { value: 'other', label: 'Другое', title: 'Другая игра: настольная, карточная, спектакль' },
+  {
+    value: 'other',
+    label: 'Другое',
+    title: 'Другая игра: настольная, карточная, спектакль',
+    counted: ['другая игра', 'другие игры', 'других игр'],
+  },
 ]
 /** Тип игры по умолчанию — КРИ. */
 export const DEFAULT_GAME_KIND = 'larp'
@@ -13,6 +21,17 @@ export const DEFAULT_GAME_KIND = 'larp'
 /** Тип игры по коду: { value, label, title }; неизвестный код — тип по умолчанию. */
 export function gameKind(value) {
   return GAME_KINDS.find((kind) => kind.value === value) ?? GAME_KINDS[0]
+}
+
+/**
+ * Счётчик каталога: «351 игра» без фильтра по типу; с фильтром — «279 КРИ из 351»,
+ * где 351 — сколько нашлось бы среди всех типов (totalAll; без него — только число по типу).
+ */
+export function catalogCountLabel(count, kind, totalAll = null) {
+  if (!kind || kind === 'all') return `${count} ${plural(count, ['игра', 'игры', 'игр'])}`
+  const { label, counted } = gameKind(kind)
+  const text = `${count} ${counted ? plural(count, counted) : label}`
+  return totalAll === null || totalAll === undefined ? text : `${text} из ${totalAll}`
 }
 
 /** Возрастные рейтинги игры (как в модели Game.age_rating); '' — не указан. */

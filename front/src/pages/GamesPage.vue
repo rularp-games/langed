@@ -8,8 +8,7 @@ import { useAuthDialog } from '@/composables/useAuthDialog'
 import { useQueryParam } from '@/composables/useQueryParam'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { plural } from '@/utils/format'
-import { DEFAULT_GAME_KIND, GAME_KINDS, gameKind } from '@/utils/game'
+import { DEFAULT_GAME_KIND, GAME_KINDS, catalogCountLabel, gameKind } from '@/utils/game'
 import GameCard from '@/components/GameCard.vue'
 import GameImportDialog from '@/components/game/GameImportDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -72,11 +71,10 @@ watch(error, (value) => {
   if (value?.status === 404 && page.value > 1) page.value = 1
 })
 
-const countLabel = computed(() => {
-  if (!data.value) return ''
-  const { count } = data.value
-  return `${count} ${plural(count, ['игра', 'игры', 'игр'])}`
-})
+// «279 КРИ из 351» при фильтре по типу, «351 игра» — без него.
+const countLabel = computed(() =>
+  data.value ? catalogCountLabel(data.value.count, kind.value, data.value.totalAll) : '',
+)
 
 const importOpen = ref(false)
 

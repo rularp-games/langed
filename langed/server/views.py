@@ -272,9 +272,11 @@ class GameViewSet(viewsets.ModelViewSet):
                 return queryset.none()
             queryset = queryset.filter(creators=self.request.user)
 
-        # Фильтр по типу игры: ?kind=larp или ?kind=larp,ttrpg; без параметра — все
+        # Фильтр по типу игры: ?kind=larp или ?kind=larp,ttrpg; без параметра — все.
+        # Без него считается total_all: сколько игр нашлось бы среди всех типов.
         kinds = choices_list_param(self.request, 'kind', GAME_KINDS)
         if kinds is not None:
+            self.queryset_all_kinds = queryset
             queryset = queryset.filter(kind__in=kinds)
 
         ordering = choice_param(self.request, 'ordering', self.ORDERING_CHOICES, '-created_at')
@@ -286,6 +288,13 @@ class GameViewSet(viewsets.ModelViewSet):
             queryset = queryset.alias(_search_rank=search_rank)
             order.insert(0, '_search_rank')
         return queryset.order_by(*order)
+
+    def list(self, request, *args, **kwargs):
+        self.queryset_all_kinds = None
+        response = super().list(request, *args, **kwargs)
+        if self.queryset_all_kinds is not None and isinstance(response.data, dict):
+            response.data['total_all'] = self.queryset_all_kinds.order_by().count()
+        return response
 
     def get_permissions(self):
         if self.action == 'import_csv':
