@@ -1116,16 +1116,16 @@ class WritePermissionTests(ApiTestCase):
         room_url = f"/api/rooms/{room.data['id']}/"
         venue_url = f"/api/venues/{venue.data['id']}/"
         city_url = f"/api/cities/{city.data['id']}/"
-        # Город удаляет только staff, площадку и её помещения — создатель площадки
-        self.assertEqual(self.client.delete(city_url).status_code, 403)
+        # Город, площадку и помещения удаляет только staff — даже создатель площадки не может
         self.login(self.stranger)
-        for url in (room_url, venue_url):
+        for url in (room_url, venue_url, city_url):
             self.assertEqual(self.client.delete(url).status_code, 403)
         self.login(self.player)
-        for url in (room_url, venue_url):
-            self.assertEqual(self.client.delete(url).status_code, 204)
+        for url in (room_url, venue_url, city_url):
+            self.assertEqual(self.client.delete(url).status_code, 403)
         self.login(self.staff)
-        self.assertEqual(self.client.delete(city_url).status_code, 204)
+        for url in (room_url, venue_url, city_url):
+            self.assertEqual(self.client.delete(url).status_code, 204)
 
     def test_import_csv_is_for_staff(self):
         def games_file():
@@ -1235,13 +1235,15 @@ class VenuePermissionTests(ApiTestCase):
                 self.as_user(user)
                 self.assertEqual(self.client.delete(self.venue_url()).status_code, 403)
         self.assertTrue(Venue.objects.filter(pk=self.venue.pk).exists())
+        # Удаление — только staff: создатель и организаторы правят, но не удаляют
         for user in self.editors:
             with self.subTest(user=user.username):
                 venue = Venue.objects.create(name=f'Площадка {user.username}', city=self.moscow, created_by=self.creator)
                 ConventionEvent.objects.filter(pk=self.event.pk).update(venue=venue)
                 self.as_user(user)
-                self.assertEqual(self.client.delete(self.venue_url(venue)).status_code, 204)
-                self.assertFalse(Venue.objects.filter(pk=venue.pk).exists())
+                expected = 204 if user.is_staff else 403
+                self.assertEqual(self.client.delete(self.venue_url(venue)).status_code, expected)
+                self.assertEqual(Venue.objects.filter(pk=venue.pk).exists(), not user.is_staff)
 
     def test_room_create(self):
         for user in self.outsiders:
@@ -1289,12 +1291,14 @@ class VenuePermissionTests(ApiTestCase):
                 self.as_user(user)
                 self.assertEqual(self.client.delete(f'/api/rooms/{self.room.id}/').status_code, 403)
         self.assertTrue(Room.objects.filter(pk=self.room.pk).exists())
+        # Удаление — только staff
         for user in self.editors:
             with self.subTest(user=user.username):
                 room = Room.objects.create(venue=self.venue, name=f'Удаляемый {user.username}')
                 self.as_user(user)
-                self.assertEqual(self.client.delete(f'/api/rooms/{room.id}/').status_code, 204)
-                self.assertFalse(Room.objects.filter(pk=room.pk).exists())
+                expected = 204 if user.is_staff else 403
+                self.assertEqual(self.client.delete(f'/api/rooms/{room.id}/').status_code, expected)
+                self.assertEqual(Room.objects.filter(pk=room.pk).exists(), not user.is_staff)
 
     def test_room_move_requires_rights_on_both_venues(self):
         url = f'/api/rooms/{self.room.id}/'

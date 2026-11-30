@@ -8,6 +8,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
 import { plural } from '@/utils/format'
 import EventCard from '@/components/EventCard.vue'
 import VenueRooms from '@/components/venue/VenueRooms.vue'
@@ -21,6 +22,7 @@ const props = defineProps({
 })
 
 const router = useRouter()
+const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 const back = { to: { name: 'venues' }, label: 'Все площадки' }
@@ -104,7 +106,7 @@ async function removeVenue() {
             <Pencil :size="16" aria-hidden="true" />
             Изменить
           </AppButton>
-          <AppButton variant="ghost" :loading="deleting" @click="removeVenue">
+          <AppButton v-if="auth.user?.isStaff" variant="ghost" :loading="deleting" @click="removeVenue">
             <Trash2 :size="16" aria-hidden="true" />
             Удалить
           </AppButton>

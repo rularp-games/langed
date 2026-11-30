@@ -755,12 +755,15 @@ class VenueViewSet(viewsets.ModelViewSet):
     pagination_class = StandardPagination
 
     def get_permissions(self):
-        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+        # Удаление — только staff: площадка с помещениями может использоваться прогонами других конвентов
+        if self.action == 'destroy':
+            return [IsAdminUser()]
+        if self.action in ['create', 'update', 'partial_update']:
             return [IsAuthenticated()]
         return [AllowAny()]
 
     def check_object_permissions(self, request, obj):
-        """Править и удалять площадку может её создатель, организатор проведения на ней или администратор"""
+        """Править площадку может её создатель, организатор проведения на ней или администратор"""
         super().check_object_permissions(request, obj)
         if request.method in ['PUT', 'PATCH', 'DELETE']:
             if not can_edit_venue(request.user, obj):
@@ -799,12 +802,15 @@ class RoomViewSet(viewsets.ModelViewSet):
     serializer_class = RoomSerializer
     
     def get_permissions(self):
-        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+        # Удаление — только staff: помещение может быть занято прогонами других конвентов
+        if self.action == 'destroy':
+            return [IsAdminUser()]
+        if self.action in ['create', 'update', 'partial_update']:
             return [IsAuthenticated()]
         return [AllowAny()]
 
     def check_object_permissions(self, request, obj):
-        """Менять и удалять помещение может тот, кто вправе править его площадку"""
+        """Менять помещение может тот, кто вправе править его площадку"""
         super().check_object_permissions(request, obj)
         if request.method in ['PUT', 'PATCH', 'DELETE']:
             if not can_edit_venue(request.user, obj.venue):

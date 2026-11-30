@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { Pencil, Plus, Trash2 } from '@lucide/vue'
 import { venuesApi } from '@/api/venues'
+import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import AppBadge from '@/components/ui/AppBadge.vue'
@@ -10,7 +11,7 @@ import RoomDialog from './RoomDialog.vue'
 
 /**
  * Помещения площадки: список и управление. Добавлять, менять и удалять помещения может тот,
- * кто вправе править площадку (editable = venue.canEdit). Событие update:rooms — новый список после изменения.
+ * кто вправе править площадку (editable = venue.canEdit); удалять — только staff. Событие update:rooms — новый список после изменения.
  */
 const props = defineProps({
   venueId: { type: Number, required: true },
@@ -19,6 +20,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:rooms'])
 
+const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 
@@ -84,6 +86,7 @@ async function remove(room) {
             <Pencil :size="16" aria-hidden="true" />
           </AppButton>
           <AppButton
+            v-if="auth.user?.isStaff"
             variant="ghost"
             size="sm"
             icon-only
