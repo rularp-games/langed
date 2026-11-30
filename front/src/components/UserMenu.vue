@@ -32,7 +32,14 @@ async function logout() {
 <template>
   <AppMenu label="Аккаунт">
     <template #trigger="{ attrs, toggle }">
-      <button v-bind="attrs" type="button" class="user-trigger" @click="toggle">
+      <!-- Подпись — имя целиком: на телефоне видны только инициалы, а их диктор читать не должен. -->
+      <button
+        v-bind="attrs"
+        type="button"
+        class="user-trigger"
+        :aria-label="`Меню пользователя: ${auth.user.displayName}`"
+        @click="toggle"
+      >
         <AppAvatar :name="auth.user.displayName" :size="28" />
         <span class="user-trigger__name">{{ auth.user.displayName }}</span>
         <ChevronDown :size="16" class="user-trigger__chevron" aria-hidden="true" />
