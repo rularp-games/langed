@@ -166,7 +166,7 @@ function addGame() {
   opacity: 0.6;
 }
 .games-grid__skeleton {
-  height: 180px;
+  height: 320px;
 }
 .games-pagination {
   margin-top: var(--space-8);

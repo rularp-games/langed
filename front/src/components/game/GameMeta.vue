@@ -1,25 +1,39 @@
 <script setup>
 import { computed } from 'vue'
-import { DEFAULT_GAME_KIND, gameFacts, gameKind } from '@/utils/game'
+import { DEFAULT_GAME_KIND, compositionLine, gameFacts, gameKind } from '@/utils/game'
 import AppBadge from '@/components/ui/AppBadge.vue'
 
 /**
- * Краткие параметры игры одной строкой: тип (если не КРИ), возрастной рейтинг, состав.
- * Используется в карточке игры и на странице прогона; в слот можно добавить свои отметки.
+ * Краткие параметры игры: тип, возрастной рейтинг, состав.
+ * Обычный вид (страница прогона) — тип только у не-КРИ и состав списком; в слот можно добавить
+ * свои отметки. Компактный (карточка каталога) — тип всегда, чтобы в режиме «Все» было видно,
+ * что это за игра, и состав одной строкой с многоточием.
  */
 const props = defineProps({
   /** Игра из gamesApi (см. normalizeGame). */
   game: { type: Object, required: true },
+  /** Вид для карточки каталога. */
+  compact: { type: Boolean, default: false },
 })
 
-const facts = computed(() => gameFacts(props.game))
-// Большинство игр каталога — КРИ: тип показываем только у остальных, чтобы не шуметь.
-const kind = computed(() => (props.game.kind && props.game.kind !== DEFAULT_GAME_KIND ? gameKind(props.game.kind) : null))
+const facts = computed(() => (props.compact ? [] : gameFacts(props.game)))
+const composition = computed(() => (props.compact ? compositionLine(props.game) : null))
+const isDefaultKind = computed(() => !props.game.kind || props.game.kind === DEFAULT_GAME_KIND)
+// В обычном виде тип показываем только у не-КРИ: большинство игр каталога — КРИ.
+const kind = computed(() => (props.compact || !isDefaultKind.value ? gameKind(props.game.kind) : null))
 </script>
 
 <template>
-  <div v-if="facts.length || game.ageRating || kind || $slots.default" class="game-meta">
-    <AppBadge v-if="kind" tone="info" :title="kind.title">
+  <div
+    v-if="kind || game.ageRating || facts.length || composition || $slots.default"
+    class="game-meta"
+    :class="{ 'game-meta--compact': compact }"
+  >
+    <p v-if="composition" class="game-meta__line" :title="composition.full">
+      <span aria-hidden="true">{{ composition.short }}</span>
+      <span class="visually-hidden">{{ composition.full }}</span>
+    </p>
+    <AppBadge v-if="kind" :tone="compact && isDefaultKind ? 'neutral' : 'info'" :title="kind.title">
       <span class="visually-hidden">Тип игры:</span>
       {{ kind.label }}
     </AppBadge>
@@ -44,8 +58,23 @@ const kind = computed(() => (props.game.kind && props.game.kind !== DEFAULT_GAME
   align-items: center;
   gap: var(--space-1) var(--space-3);
 }
+.game-meta--compact {
+  gap: var(--space-2) var(--space-1);
+}
 .game-meta__age {
   font-variant-numeric: tabular-nums;
+}
+/* Состав в карточке: всегда одна строка, лишнее — под многоточие (полный текст — в подсказке).
+   Стоит над отметками, чтобы отметки во всех карточках были внизу на одной линии. */
+.game-meta__line {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .game-meta__facts {
   display: flex;

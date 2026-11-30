@@ -66,6 +66,24 @@ export function gameFacts(game) {
   ].filter((fact) => fact.value !== null)
 }
 
+// Короткие подписи состава для строки карточки: «Игроки 2–5 · Ж до 3 · М до 3».
+const COMPOSITION_SHORT = { players: 'Игроки', female: 'Ж', male: 'М', technicians: 'Тех.' }
+
+/**
+ * Состав одной строкой для карточки: { short: 'Игроки 2–5 · Ж до 3', full: 'Игроки: 2–5, женские роли: до 3' }
+ * либо null, если ничего не указано. full — для подсказки и экранного диктора.
+ */
+export function compositionLine(game) {
+  const facts = gameFacts(game)
+  if (!facts.length) return null
+  return {
+    short: facts.map((fact) => `${COMPOSITION_SHORT[fact.key]} ${fact.value}`).join(' · '),
+    full: facts
+      .map((fact, index) => `${index ? fact.label.toLowerCase() : fact.label}: ${fact.value}`)
+      .join(', '),
+  }
+}
+
 // Ссылка в тексте: http(s)://… или адрес без схемы на распространённых площадках.
 const LINK_RE = /\bhttps?:\/\/[^\s<>"«»()]+|\b(?:www\.|(?:m\.)?vk\.(?:com|ru)\/|t\.me\/)[^\s<>"«»()]+/gi
 // Знаки препинания, которыми обычно заканчивается фраза, а не адрес.

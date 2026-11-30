@@ -13,6 +13,8 @@ const props = defineProps({
   fit: { type: String, default: 'cover' },
   /** false — для картинки в первом экране (страница игры). */
   lazy: { type: Boolean, default: true },
+  /** Иконка заглушки (компонент из @lucide/vue); по умолчанию — «нет картинки». */
+  placeholder: { type: [Object, Function], default: () => ImageOff },
 })
 
 const failed = ref(false)
@@ -33,7 +35,7 @@ watch(
       :style="{ objectFit: fit }"
       @error="failed = true"
     />
-    <ImageOff v-else class="poster__placeholder" :size="24" aria-hidden="true" />
+    <component :is="placeholder" v-else class="poster__placeholder" :size="24" aria-hidden="true" />
   </div>
 </template>
 
