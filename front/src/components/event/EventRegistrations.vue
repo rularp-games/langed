@@ -17,6 +17,8 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 /**
  * Заявки на проведение для организаторов: таблица, подтверждение / отклонение, комментарий
  * организатора. После изменения статуса — событие `changed` (счётчики мест у проведения).
+ * Заявки, поданные или отменённые на этой же странице, подтягиваются через reload():
+ *   <EventRegistrations ref="table" … />   table.value.reload()
  */
 const props = defineProps({
   eventId: { type: Number, required: true },
@@ -29,6 +31,7 @@ const toast = useToast()
 const { data, error, reload } = useAsyncData((signal) => eventsApi.registrations(props.eventId, { signal }), {
   watch: () => props.eventId,
 })
+defineExpose({ reload })
 
 const ORDER = { pending: 0, confirmed: 1, rejected: 2, cancelled: 3 }
 const filter = ref('all')
