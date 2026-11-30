@@ -8,7 +8,8 @@ import AppButton from './AppButton.vue'
  * Модальный диалог на нативном <dialog>: ловушка фокуса, Esc и возврат фокуса — от браузера,
  * прокрутка страницы блокируется в base.css. Содержимое существует только пока диалог открыт,
  * поэтому формы внутри каждый раз начинают с чистого состояния.
- * Фокус при открытии получает элемент с атрибутом autofocus, иначе — первый фокусируемый.
+ * Фокус при открытии получает элемент из initialFocus, иначе — с атрибутом autofocus, иначе —
+ * первый фокусируемый (это кнопка «Закрыть» в шапке).
  */
 const props = defineProps({
   title: { type: String, default: '' },
@@ -16,6 +17,11 @@ const props = defineProps({
   size: { type: String, default: 'sm' },
   /** false — нельзя закрыть по Esc, клику по подложке и крестику (идёт сохранение и т.п.). */
   dismissible: { type: Boolean, default: true },
+  /**
+   * Куда поставить фокус при открытии: CSS-селектор внутри диалога либо функция, возвращающая
+   * элемент или компонент с методом focus() (например, ref поля формы).
+   */
+  initialFocus: { type: [String, Function], default: null },
 })
 const emit = defineEmits(['close'])
 const open = defineModel('open', { type: Boolean, default: false })
@@ -31,9 +37,17 @@ function sync(value) {
   if (value && !el.open) {
     el.showModal()
     ui.registerModal(el)
+    focusInitial()
   } else if (!value && el.open) {
     el.close()
   }
+}
+
+function focusInitial() {
+  const target = props.initialFocus
+  if (!target) return
+  const node = typeof target === 'function' ? target() : dialog.value.querySelector(target)
+  node?.focus?.()
 }
 
 watch(open, sync, { flush: 'post' })
