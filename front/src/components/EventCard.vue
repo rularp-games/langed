@@ -18,9 +18,10 @@ const props = defineProps({
 
 const dates = computed(() => formatDateRange(props.event.dateStart, props.event.dateEnd))
 const place = computed(() => [props.event.cityName, props.event.venueName].filter(Boolean).join(' · '))
+// Без прогонов — явная подпись, иначе карточка выглядит так, будто счётчик просто забыли.
 const runs = computed(() => {
   const count = props.event.runsCount
-  return count ? `${count} ${plural(count, ['прогон', 'прогона', 'прогонов'])}` : ''
+  return count ? `${count} ${plural(count, ['прогон', 'прогона', 'прогонов'])}` : 'Без расписания'
 })
 const availability = computed(() => eventAvailability(props.event))
 const seats = computed(() => (availability.value.key === 'open' ? eventSeatsLabel(props.event) : ''))

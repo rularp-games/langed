@@ -6,6 +6,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { plural } from '@/utils/format'
+import { externalRegistrationLink } from '@/utils/links'
 import { eventAvailability, eventSeatsLabel } from '@/utils/registration'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -39,6 +40,13 @@ const participants = computed(() => {
   const total = props.event.capacity ? ` из ${props.event.capacity}` : ''
   return `${n}${total} ${plural(n, ['участник', 'участника', 'участников'])}`
 })
+
+// Порядок участия — тем, кто ещё не подавал заявку: сначала конвент, потом игры из расписания.
+// Если среди ссылок конвента есть внешний приём заявок, говорим, что заявка подаётся там.
+const externalLink = computed(() => externalRegistrationLink(props.event.links))
+const showOrder = computed(
+  () => !mine.value && availability.value.key !== 'past' && (externalLink.value || availability.value.key !== 'full'),
+)
 
 const formOpen = ref(false)
 const comment = ref('')
@@ -136,6 +144,17 @@ async function cancel() {
       <span v-if="seats" class="ereg__count">{{ seats }}</span>
     </p>
 
+    <p v-if="showOrder" class="ereg__note">
+      <template v-if="externalLink">
+        Заявки на конвент принимаются на внешнем сайте:
+        <a :href="externalLink.url" target="_blank" rel="noopener noreferrer">{{ externalLink.displayTitle }}</a>.
+        После подтверждения участия можно записываться на игры в расписании.
+      </template>
+      <template v-else>
+        Сначала зарегистрируйтесь на конвент здесь, а после подтверждения записывайтесь на игры в расписании.
+      </template>
+    </p>
+
     <template v-if="mine">
       <p v-if="statusNote" class="ereg__note">{{ statusNote }}</p>
       <dl v-if="mine.comment || mine.adminComment" class="ereg__comments">
@@ -164,10 +183,7 @@ async function cancel() {
           <AppButton :disabled="submitting" @click="formOpen = false">Отмена</AppButton>
         </div>
       </form>
-      <template v-else>
-        <p class="ereg__note">Заявку подтверждают организаторы. После подтверждения можно записываться на прогоны.</p>
-        <AppButton variant="primary" @click="start">Зарегистрироваться</AppButton>
-      </template>
+      <AppButton v-else variant="primary" @click="start">Зарегистрироваться</AppButton>
     </template>
 
     <p v-else-if="availability.key === 'full'" class="ereg__note">Все места на конвент заняты.</p>

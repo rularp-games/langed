@@ -5,6 +5,7 @@ import { CalendarDays, Link, MapPin, Pencil, Ticket, Trash2, TriangleAlert } fro
 import { runsApi } from '@/api/runs'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePageSection } from '@/composables/usePageSection'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatDateTime, formatDuration, formatTimeRange } from '@/utils/datetime'
@@ -41,6 +42,9 @@ const back = computed(() =>
     ? { to: { name: 'event', params: { id: run.value.eventId } }, label: run.value.conventionName || 'Конвент' }
     : { to: { name: 'afisha' }, label: 'Афиша' },
 )
+
+// Прогон конвента — часть раздела «Конвенты», а не «Афиши» (пока грузится — раздел маршрута).
+usePageSection(() => (run.value?.eventId && String(run.value.id) === props.id ? 'conventions' : null))
 
 const when = computed(() => formatDateTime(run.value.dateLocal, { relative: true, timeZone: run.value.cityTimezone }))
 const title = computed(() => (run.value?.game ? `${run.value.game.name} — ${formatDateTime(run.value.dateLocal)}` : ''))

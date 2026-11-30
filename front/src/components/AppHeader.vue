@@ -1,16 +1,23 @@
 <script setup>
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
 import { useAuthDialog } from '@/composables/useAuthDialog'
 import AppButton from './ui/AppButton.vue'
 import ThemeSwitcher from './ThemeSwitcher.vue'
 import UserMenu from './UserMenu.vue'
 
 const auth = useAuthStore()
+const ui = useUiStore()
 const route = useRoute()
 const { open: openAuth } = useAuthDialog()
 
 // section совпадает с meta.section маршрута — так подсвечиваются и вложенные страницы.
+// Страница может уточнить раздел после загрузки (прогон конвента — «Конвенты»), см. usePageSection.
+const section = computed(() =>
+  ui.pageSection?.path === route.path && ui.pageSection.section ? ui.pageSection.section : route.meta.section,
+)
 const links = [
   { to: '/', label: 'Афиша', section: 'afisha' },
   { to: '/games', label: 'Игры', section: 'games' },
@@ -36,8 +43,8 @@ const links = [
           :key="link.to"
           :to="link.to"
           class="header__link"
-          :class="{ 'is-active': route.meta.section === link.section }"
-          :aria-current="route.meta.section === link.section ? 'page' : undefined"
+          :class="{ 'is-active': section === link.section }"
+          :aria-current="section === link.section ? 'page' : undefined"
         >
           {{ link.label }}
         </RouterLink>

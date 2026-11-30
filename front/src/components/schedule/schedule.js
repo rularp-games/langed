@@ -3,7 +3,8 @@
  * конфликты по помещениям. Всё время — локальное время города (dateLocal), в минутах от полуночи
  * дня, в который событие начинается; Date в поясе браузера не создаётся.
  */
-import { dateKey, isPast, parseLocal, shiftDateKey } from '@/utils/datetime'
+// Относительный путь с расширением — чтобы модуль загружался и в node:test, без сборки.
+import { dateKey, isPast, parseLocal, shiftDateKey } from '../../utils/datetime.js'
 
 /** id столбца для прогонов без помещения. */
 export const NO_ROOM = 0
@@ -113,8 +114,18 @@ export function runInterval(run) {
   return { start, end: start + runDuration(run) }
 }
 
+/** Абсолютное время записи в минутах — чтобы учесть прогоны, переходящие через полночь. */
+function absoluteSpan(run) {
+  const parts = parseLocal(run.dateLocal)
+  if (!parts) return null
+  const start = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) / 60000
+  return { start, end: start + runDuration(run) }
+}
+
+const overlaps = (a, b) => a.start < b.end && b.start < a.end
+
 /**
- * Конфликты по помещениям: прогоны одного дня, пересекающиеся по времени в общем помещении.
+ * Конфликты по помещениям: прогоны, пересекающиеся по времени в общем помещении.
  * @returns {Map<number, {run: object, room: object}[]>} id прогона → с кем и где он пересекается
  */
 export function findConflicts(runs) {
@@ -123,19 +134,14 @@ export function findConflicts(runs) {
     if (!conflicts.has(run.id)) conflicts.set(run.id, [])
     conflicts.get(run.id).push({ run: other, room })
   }
-  // Абсолютное время в минутах, чтобы учесть прогоны, переходящие через полночь.
-  const span = (run) => {
-    const parts = parseLocal(run.dateLocal)
-    if (!parts) return null
-    const start = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) / 60000
-    return { start, end: start + runDuration(run) }
-  }
-  const items = runs.map((run) => ({ run, span: span(run) })).filter((item) => item.span && item.run.rooms.length)
+  const items = runs
+    .map((run) => ({ run, span: absoluteSpan(run) }))
+    .filter((item) => item.span && item.run.rooms.length)
   for (let i = 0; i < items.length; i += 1) {
     for (let j = i + 1; j < items.length; j += 1) {
       const a = items[i]
       const b = items[j]
-      if (a.span.start >= b.span.end || b.span.start >= a.span.end) continue
+      if (!overlaps(a.span, b.span)) continue
       const room = a.run.rooms.find((candidate) => b.run.rooms.some((other) => other.id === candidate.id))
       if (!room) continue
       add(a.run, b.run, room)
@@ -143,6 +149,31 @@ export function findConflicts(runs) {
     }
   }
   return conflicts
+}
+
+/**
+ * Пересечения прогона, который ещё не сохранён, с остальным расписанием — для предупреждения
+ * в диалоге (сохранить всё равно можно). Помещения проверяются так же, как в сетке (findConflicts),
+ * мастера — по пересечению времени с любым другим прогоном проведения.
+ * @param {object[]} runs   прогоны расписания; сам прогон (тот же id) пропускается
+ * @param {object} draft    {id, dateLocal, duration, rooms[], masters[]}
+ * @returns {{rooms: {run, room}[], masters: {run, master}[]}}
+ */
+export function draftConflicts(runs, draft) {
+  const others = runs.filter((run) => run.id !== draft.id)
+  const rooms = findConflicts([...others, draft]).get(draft.id) ?? []
+  const masters = []
+  const span = absoluteSpan(draft)
+  if (span && draft.masters?.length) {
+    for (const run of others) {
+      const other = absoluteSpan(run)
+      if (!other || !overlaps(span, other)) continue
+      for (const master of draft.masters) {
+        if (run.masters.some((candidate) => candidate.id === master.id)) masters.push({ run, master })
+      }
+    }
+  }
+  return { rooms, masters }
 }
 
 /**

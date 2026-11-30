@@ -1,8 +1,10 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Plus, TriangleAlert, UserRound, Users } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, Plus, TriangleAlert, UserRound, Users } from '@lucide/vue'
+import { plural } from '@/utils/format'
 import AppBadge from '@/components/ui/AppBadge.vue'
+import AppButton from '@/components/ui/AppButton.vue'
 import {
   PX_PER_MINUTE,
   blockBox,
@@ -15,7 +17,8 @@ import {
 /**
  * Сетка одного дня: столбцы — помещения, ось времени слева, блоки прогонов по длительности,
  * общие события — полосой на всю ширину. Прокручивается по горизонтали внутри себя,
- * колонка времени «липкая». Прогон в нескольких соседних помещениях — одна широкая карточка,
+ * колонка времени «липкая». Если столбцы не помещаются, у скрытого края — затемнение и кнопка
+ * «ещё N залов», прокручивающая сетку. Прогон в нескольких соседних помещениях — одна широкая карточка,
  * в несоседних — основная карточка и приглушённые продолжения (см. markMultiRoom).
  * В режиме editable блоки — кнопки (событие run / common), пустые ячейки добавляют прогон (add).
  */
@@ -93,127 +96,259 @@ function isConflict(run) {
 
 /** Общее событие открывается, если его можно править или у него есть описание. */
 const bandClickable = (band) => props.editable || Boolean(band.item.description)
+
+// --- Скрытые за краем помещения ---
+// Помещение считается скрытым, если за краем больше половины его ширины. Слева край — это
+// граница «липкой» колонки времени, а не самой области прокрутки.
+const scroller = ref(null)
+const hiddenLeft = shallowRef([])
+const hiddenRight = shallowRef([])
+const timeColWidth = ref(0)
+
+function roomHeads() {
+  return [...(scroller.value?.querySelectorAll('.sgrid__room') ?? [])]
+}
+
+function measure() {
+  const el = scroller.value
+  if (!el) return
+  const corner = el.querySelector('.sgrid__corner')
+  timeColWidth.value = corner?.offsetWidth ?? 0
+  const from = el.scrollLeft + timeColWidth.value
+  const to = el.scrollLeft + el.clientWidth
+  const left = []
+  const right = []
+  for (const head of roomHeads()) {
+    const middle = head.offsetLeft + head.offsetWidth / 2
+    if (middle < from) left.push(head)
+    else if (middle > to) right.push(head)
+  }
+  hiddenLeft.value = left
+  hiddenRight.value = right
+}
+
+let frame = 0
+function onScroll() {
+  if (frame) return
+  frame = requestAnimationFrame(() => {
+    frame = 0
+    measure()
+  })
+}
+
+function scrollTo(left) {
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  scroller.value?.scrollTo({ left, behavior: reduce ? 'auto' : 'smooth' })
+}
+
+/** Первое скрытое справа помещение становится первым видимым после колонки времени. */
+function showRight() {
+  const head = hiddenRight.value[0]
+  if (head) scrollTo(head.offsetLeft - timeColWidth.value)
+}
+
+/** Последнее скрытое слева помещение становится последним видимым у правого края. */
+function showLeft() {
+  const head = hiddenLeft.value[hiddenLeft.value.length - 1]
+  if (head) scrollTo(head.offsetLeft + head.offsetWidth - scroller.value.clientWidth)
+}
+
+const moreLabel = (count) => `ещё ${count} ${plural(count, ['зал', 'зала', 'залов'])}`
+
+let resizeObserver = null
+onMounted(() => {
+  measure()
+  if (typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver(onScroll)
+  resizeObserver.observe(scroller.value)
+  resizeObserver.observe(scroller.value.firstElementChild)
+})
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  cancelAnimationFrame(frame)
+})
+// Фильтр по помещению меняет столбцы: пересчитываем после отрисовки.
+watch(
+  () => props.day.columns.length,
+  () => nextTick(measure),
+)
 </script>
 
 <template>
-  <div class="sgrid-scroll" role="region" :aria-label="label" tabindex="0">
-    <div class="sgrid" :style="{ '--cols': day.columns.length, '--body-height': px(height) }">
-      <div class="sgrid__corner" aria-hidden="true"></div>
-      <div
-        v-for="(column, index) in day.columns"
-        :key="column.room.id"
-        class="sgrid__room"
-        :style="{ gridColumn: index + 2 }"
-      >
-        <span class="sgrid__room-name">{{ column.room.name }}</span>
-        <AppBadge v-if="column.room.blackbox">Blackbox</AppBadge>
-      </div>
-
-      <div class="sgrid__times" aria-hidden="true">
-        <span v-for="hour in day.hours" :key="hour" class="sgrid__hour" :style="{ top: offset(hour) }">
-          {{ formatMinutes(hour) }}
-        </span>
-      </div>
-
-      <div
-        v-for="(column, index) in day.columns"
-        :key="column.room.id"
-        class="sgrid__col"
-        :style="{ gridColumn: index + 2 }"
-      >
-        <template v-if="editable">
-          <button
-            v-for="slot in slots"
-            :key="slot"
-            type="button"
-            class="sgrid__cell"
-            tabindex="-1"
-            :style="{ top: offset(slot), height: px(SLOT * PX_PER_MINUTE) }"
-            :aria-label="`Добавить прогон: ${column.room.name}, ${formatMinutes(slot)}`"
-            @click="emit('add', { roomId: column.room.id, minutes: slot })"
-          >
-            <Plus :size="14" aria-hidden="true" />
-            <span>{{ formatMinutes(slot) }}</span>
-          </button>
-        </template>
-
-        <component
-          :is="editable ? 'button' : RouterLink"
-          v-for="block in columnBlocks(column)"
-          :key="block.run.id"
-          v-bind="editable ? { type: 'button' } : { to: { name: 'run', params: { id: block.run.id } } }"
-          class="sgrid__block"
-          :class="{
-            'is-mine': context.myRuns?.has(block.run.id),
-            'is-conflict': isConflict(block.run),
-            'is-narrow': block.lanes > 1,
-            'is-continuation': block.continuation,
-          }"
-          :style="blockStyle(block, index)"
-          :title="blockTitle(block)"
-          :tabindex="block.continuation ? -1 : undefined"
-          :aria-hidden="block.continuation ? 'true' : undefined"
-          @click="editable && emit('run', block.run)"
+  <div class="sgrid-frame">
+    <div ref="scroller" class="sgrid-scroll" role="region" :aria-label="label" tabindex="0" @scroll.passive="onScroll">
+      <div class="sgrid" :style="{ '--cols': day.columns.length, '--body-height': px(height) }">
+        <div class="sgrid__corner" aria-hidden="true"></div>
+        <div
+          v-for="(column, index) in day.columns"
+          :key="column.room.id"
+          class="sgrid__room"
+          :style="{ gridColumn: index + 2 }"
         >
-          <!-- Продолжение — тот же прогон, что и основная карточка: только время и название. -->
-          <template v-if="block.continuation">
-            <span class="sgrid__block-time">{{ timeRange(block) }}</span>
-            <span class="sgrid__block-name">{{ block.run.game?.name }}</span>
-            <span class="sgrid__block-note">продолжение</span>
-          </template>
-          <template v-else>
-            <span class="sgrid__block-time">
-              {{ timeRange(block) }}
-              <span v-if="runSeatsShort(block.run)" class="sgrid__block-seats">
-                <Users :size="12" aria-hidden="true" />
-                <span class="visually-hidden">Занято мест: </span>{{ runSeatsShort(block.run) }}
-              </span>
-            </span>
-            <span class="sgrid__block-name">{{ block.run.game?.name }}</span>
-            <span v-if="runMastersLabel(block.run)" class="sgrid__block-masters">
-              <UserRound :size="12" aria-hidden="true" />
-              <span class="visually-hidden">Мастера: </span>{{ runMastersLabel(block.run) }}
-            </span>
-            <span class="sgrid__block-badges">
-              <AppBadge v-if="isConflict(block.run)" tone="danger">
-                <TriangleAlert :size="12" aria-hidden="true" />
-                Конфликт
-              </AppBadge>
-              <AppBadge v-for="badge in runBadges(block.run, context)" :key="badge.key" :tone="badge.tone">
-                {{ badge.label }}
-              </AppBadge>
-            </span>
-          </template>
-        </component>
-      </div>
+          <span class="sgrid__room-name">{{ column.room.name }}</span>
+          <AppBadge v-if="column.room.blackbox">Blackbox</AppBadge>
+        </div>
 
-      <div class="sgrid__overlay">
-        <component
-          :is="bandClickable(band) ? 'button' : 'div'"
-          v-for="band in day.bands"
-          :key="band.item.id"
-          :type="bandClickable(band) ? 'button' : undefined"
-          class="sgrid__band"
-          :class="{ 'is-clickable': bandClickable(band) }"
-          :style="bandStyle(band)"
-          @click="bandClickable(band) && emit('common', band.item)"
-        >
-          <span class="sgrid__band-label">
-            <span class="sgrid__band-time">{{ timeRange(band) }}</span>
-            <span class="sgrid__band-name">{{ band.item.name }}</span>
+        <div class="sgrid__times" aria-hidden="true">
+          <span v-for="hour in day.hours" :key="hour" class="sgrid__hour" :style="{ top: offset(hour) }">
+            {{ formatMinutes(hour) }}
           </span>
-        </component>
+        </div>
 
-        <div v-if="nowTop !== null" class="sgrid__now" :style="{ top: px(nowTop) }">
-          <span class="sgrid__now-label">{{ formatMinutes(now) }}</span>
-          <span class="visually-hidden">— текущее время</span>
+        <div
+          v-for="(column, index) in day.columns"
+          :key="column.room.id"
+          class="sgrid__col"
+          :style="{ gridColumn: index + 2 }"
+        >
+          <template v-if="editable">
+            <button
+              v-for="slot in slots"
+              :key="slot"
+              type="button"
+              class="sgrid__cell"
+              tabindex="-1"
+              :style="{ top: offset(slot), height: px(SLOT * PX_PER_MINUTE) }"
+              :aria-label="`Добавить прогон: ${column.room.name}, ${formatMinutes(slot)}`"
+              @click="emit('add', { roomId: column.room.id, minutes: slot })"
+            >
+              <Plus :size="14" aria-hidden="true" />
+              <span>{{ formatMinutes(slot) }}</span>
+            </button>
+          </template>
+
+          <component
+            :is="editable ? 'button' : RouterLink"
+            v-for="block in columnBlocks(column)"
+            :key="block.run.id"
+            v-bind="editable ? { type: 'button' } : { to: { name: 'run', params: { id: block.run.id } } }"
+            class="sgrid__block"
+            :class="{
+              'is-mine': context.myRuns?.has(block.run.id),
+              'is-conflict': isConflict(block.run),
+              'is-narrow': block.lanes > 1,
+              'is-continuation': block.continuation,
+            }"
+            :style="blockStyle(block, index)"
+            :title="blockTitle(block)"
+            :tabindex="block.continuation ? -1 : undefined"
+            :aria-hidden="block.continuation ? 'true' : undefined"
+            @click="editable && emit('run', block.run)"
+          >
+            <!-- Продолжение — тот же прогон, что и основная карточка: только время и название. -->
+            <template v-if="block.continuation">
+              <span class="sgrid__block-time">{{ timeRange(block) }}</span>
+              <span class="sgrid__block-name">{{ block.run.game?.name }}</span>
+              <span class="sgrid__block-note">продолжение</span>
+            </template>
+            <template v-else>
+              <span class="sgrid__block-time">
+                {{ timeRange(block) }}
+                <span v-if="runSeatsShort(block.run)" class="sgrid__block-seats">
+                  <Users :size="12" aria-hidden="true" />
+                  <span class="visually-hidden">Занято мест: </span>{{ runSeatsShort(block.run) }}
+                </span>
+              </span>
+              <span class="sgrid__block-name">{{ block.run.game?.name }}</span>
+              <span v-if="runMastersLabel(block.run)" class="sgrid__block-masters">
+                <UserRound :size="12" aria-hidden="true" />
+                <span class="visually-hidden">Мастера: </span>{{ runMastersLabel(block.run) }}
+              </span>
+              <span class="sgrid__block-badges">
+                <AppBadge v-if="isConflict(block.run)" tone="danger">
+                  <TriangleAlert :size="12" aria-hidden="true" />
+                  Конфликт
+                </AppBadge>
+                <AppBadge v-for="badge in runBadges(block.run, context)" :key="badge.key" :tone="badge.tone">
+                  {{ badge.label }}
+                </AppBadge>
+              </span>
+            </template>
+          </component>
+        </div>
+
+        <div class="sgrid__overlay">
+          <component
+            :is="bandClickable(band) ? 'button' : 'div'"
+            v-for="band in day.bands"
+            :key="band.item.id"
+            :type="bandClickable(band) ? 'button' : undefined"
+            class="sgrid__band"
+            :class="{ 'is-clickable': bandClickable(band) }"
+            :style="bandStyle(band)"
+            @click="bandClickable(band) && emit('common', band.item)"
+          >
+            <span class="sgrid__band-label">
+              <span class="sgrid__band-time">{{ timeRange(band) }}</span>
+              <span class="sgrid__band-name">{{ band.item.name }}</span>
+            </span>
+          </component>
+
+          <div v-if="nowTop !== null" class="sgrid__now" :style="{ top: px(nowTop) }">
+            <span class="sgrid__now-label">{{ formatMinutes(now) }}</span>
+            <span class="visually-hidden">— текущее время</span>
+          </div>
         </div>
       </div>
+    </div>
+
+    <div v-if="hiddenLeft.length" class="sgrid-edge sgrid-edge--left" :style="{ left: px(timeColWidth + 1) }">
+      <AppButton size="sm" class="sgrid-more" :aria-label="`Прокрутить влево: ${moreLabel(hiddenLeft.length)}`" @click="showLeft">
+        <ArrowLeft :size="14" aria-hidden="true" />
+        {{ moreLabel(hiddenLeft.length) }}
+      </AppButton>
+    </div>
+    <div v-if="hiddenRight.length" class="sgrid-edge sgrid-edge--right">
+      <AppButton size="sm" class="sgrid-more" :aria-label="`Прокрутить вправо: ${moreLabel(hiddenRight.length)}`" @click="showRight">
+        {{ moreLabel(hiddenRight.length) }}
+        <ArrowRight :size="14" aria-hidden="true" />
+      </AppButton>
     </div>
   </div>
 </template>
 
 <style scoped>
+.sgrid-frame {
+  position: relative;
+  min-width: 0;
+}
+/* Затемнение у края, за которым есть помещения, и кнопка прокрутки. Кнопка «липнет» к верху
+   экрана, пока виден день, — высокая сетка не уносит её вместе со строкой помещений. */
+.sgrid-edge {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  width: 3rem;
+  pointer-events: none;
+}
+.sgrid-edge--right {
+  right: 1px;
+  justify-content: flex-end;
+  border-radius: 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0;
+  background: linear-gradient(to left, var(--surface), transparent);
+}
+.sgrid-edge--left {
+  justify-content: flex-start;
+  background: linear-gradient(to right, var(--surface), transparent);
+}
+.sgrid-more {
+  position: sticky;
+  top: calc(var(--header-height) + var(--space-2));
+  flex: none;
+  margin: var(--space-1);
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+}
+/* Телефон: шапка сайта не липкая. */
+@media (max-width: 639px) {
+  .sgrid-more {
+    top: var(--space-2);
+  }
+}
 .sgrid-scroll {
   /* Опора для абсолютно позиционированных потомков (.visually-hidden), иначе они растягивают страницу. */
   position: relative;

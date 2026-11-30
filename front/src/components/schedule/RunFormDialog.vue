@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client'
 import { eventsApi } from '@/api/events'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
 import { formatDate, formatDuration, dateKey } from '@/utils/datetime'
 import { formatRange } from '@/utils/format'
 import GamePicker from '@/components/GamePicker.vue'
@@ -18,8 +19,8 @@ import FormField from '@/components/ui/FormField.vue'
 import {
   DEFAULT_RUN_DURATION,
   NO_ROOM,
+  draftConflicts,
   eventDays,
-  findConflicts,
   formatMinutes,
   minutesOf,
   toLocalDateTime,
@@ -44,7 +45,11 @@ const emit = defineEmits(['saved', 'remove'])
 const open = defineModel('open', { type: Boolean, default: false })
 
 const toast = useToast()
+const auth = useAuthStore()
 const formEl = ref(null)
+const gamePicker = ref(null)
+// Новый прогон начинается с выбора игры — фокус сразу в это поле, а не на «Закрыть».
+const focusGame = () => gamePicker.value
 const form = reactive({
   game: null,
   day: '',
@@ -132,17 +137,45 @@ const playersHint = computed(() => {
     : 'Пусто — по максимальному числу игроков игры'
 })
 
-/** Пересечения с другими прогонами в выбранных помещениях — предупреждение, сохранить можно. */
+// Помещения одной площадки подписываются только названием; площадка — если они вперемешку.
+const mixedVenues = computed(() => new Set(roomOptions.value.map((room) => room.venueId ?? null)).size > 1)
+const roomLabel = (room) => (mixedVenues.value && room.venueName ? `${room.name} — ${room.venueName}` : room.name)
+
+/**
+ * Мастера прогона для проверки пересечений: у существующего — назначенные (они меняются на странице
+ * прогона), у нового — сам организатор, если отметил «Я веду этот прогон».
+ */
+const draftMasters = computed(() => {
+  if (props.run) return props.run.masters
+  return form.asMaster && auth.user ? [{ id: auth.user.id, displayName: auth.user.displayName }] : []
+})
+
+/**
+ * Пересечения по помещениям и мастерам с уже загруженным расписанием — предупреждение до сохранения,
+ * сохранить всё равно можно. Те же правила, что у отметок «Конфликт» в сетке редактора.
+ */
 const conflicts = computed(() => {
-  if (!form.day || timeMinutes.value === null || !durationNumber.value || !form.roomIds.length) return []
-  const draft = {
-    id: -1,
+  if (!form.day || timeMinutes.value === null || !durationNumber.value) return []
+  const { rooms, masters } = draftConflicts(props.event.runs, {
+    id: props.run?.id ?? -1,
     dateLocal: toLocalDateTime(form.day, timeMinutes.value),
     duration: durationNumber.value,
     rooms: roomOptions.value.filter((room) => form.roomIds.includes(room.id)),
-  }
-  const others = props.event.runs.filter((run) => run.id !== props.run?.id)
-  return findConflicts([...others, draft]).get(-1) ?? []
+    masters: draftMasters.value,
+  })
+  return [
+    ...rooms.map(({ run, room }) => ({
+      key: `room-${room.id}-${run.id}`,
+      text: `Помещение «${room.name}» в это время занято: «${run.game?.name}»`,
+    })),
+    ...masters.map(({ run, master }) => ({
+      key: `master-${master.id}-${run.id}`,
+      text:
+        master.id === auth.user?.id
+          ? `Вы в это время ведёте «${run.game?.name}»`
+          : `Мастер ${master.displayName} в это время ведёт «${run.game?.name}»`,
+    })),
+  ]
 })
 
 function check() {
@@ -216,16 +249,21 @@ async function submit() {
   }
 }
 
-const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName}` : room.name)
 </script>
 
 <template>
-  <AppDialog v-model:open="open" :title="isEdit ? 'Прогон в расписании' : 'Новый прогон'" size="md" :dismissible="!saving">
+  <AppDialog
+    v-model:open="open"
+    :title="isEdit ? 'Прогон в расписании' : 'Новый прогон'"
+    size="md"
+    :dismissible="!saving"
+    :initial-focus="isEdit ? null : focusGame"
+  >
     <form :id="`run-form-${event.id}`" ref="formEl" class="run-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
       <FormField label="Игра" :error="errors.game" required>
-        <GamePicker v-model="form.game" label="Игра" required :disabled="saving" />
+        <GamePicker ref="gamePicker" v-model="form.game" label="Игра" required :disabled="saving" />
       </FormField>
 
       <div class="run-form__row">
@@ -254,12 +292,11 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
         <p v-if="errors.rooms" class="run-form__error" role="alert">{{ errors.rooms }}</p>
       </fieldset>
 
-      <AppAlert v-if="conflicts.length" tone="warning" title="Помещение в это время занято">
+      <AppAlert v-if="conflicts.length" tone="warning" title="Пересечение в расписании">
         <ul>
-          <li v-for="conflict in conflicts" :key="`${conflict.run.id}-${conflict.room.id}`">
-            {{ conflict.room.name }}: «{{ conflict.run.game?.name }}»
-          </li>
+          <li v-for="conflict in conflicts" :key="conflict.key">{{ conflict.text }}</li>
         </ul>
+        <p class="run-form__alert-note">Сохранить прогон всё равно можно.</p>
       </AppAlert>
 
       <div class="run-form__row run-form__row--two">
@@ -344,6 +381,10 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+}
+.run-form__alert-note {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
 }
 .run-form__error {
   margin-top: var(--space-1);
