@@ -94,17 +94,32 @@ class SearchFold(Func):
         return super().as_sql(compiler, connection, function=SQLITE_SEARCH_FOLD, **extra_context)
 
 
+def search_param(request):
+    """Строка поиска из параметра search в виде для сравнения (пустая, если не передан)"""
+    return fold_search_text(request.query_params.get('search', '').strip())
+
+
+def search_condition(queryset, search, fields, prefix='_search'):
+    """
+    Условие «search входит хотя бы в одно из полей fields» без учёта регистра и разницы ё/е:
+    (queryset с нужными alias, Q). Поле — имя или выражение, например Concat(...); для выражений
+    имена alias строятся из prefix, поэтому при нескольких вызовах на одном queryset он разный.
+    """
+    condition = Q()
+    for index, field in enumerate(fields):
+        alias = f'{prefix}_{field}' if isinstance(field, str) else f'{prefix}_expr_{index}'
+        queryset = queryset.alias(**{alias: SearchFold(field)})
+        condition |= Q(**{f'{alias}__contains': search})
+    return queryset, condition
+
+
 def search_filter(queryset, request, fields):
     """
     Поиск по параметру search в полях fields: без учёта регистра и разницы ё/е.
     Без параметра queryset возвращается как есть.
     """
-    search = fold_search_text(request.query_params.get('search', '').strip())
+    search = search_param(request)
     if not search:
         return queryset
-    condition = Q()
-    for field in fields:
-        alias = f'_search_{field}'
-        queryset = queryset.alias(**{alias: SearchFold(field)})
-        condition |= Q(**{f'{alias}__contains': search})
+    queryset, condition = search_condition(queryset, search, fields)
     return queryset.filter(condition)

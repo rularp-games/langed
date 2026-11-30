@@ -38,7 +38,7 @@ const back = computed(() =>
     ? { to: { name: 'convention', params: { id: props.id } }, label: convention.value?.name || 'К конвенту' }
     : { to: { name: 'conventions' }, label: 'Все конвенты' },
 )
-usePageTitle(() => (convention.value ? `${convention.value.name} — редактирование` : ''))
+usePageTitle(() => (convention.value ? `Редактирование: ${convention.value.name}` : ''))
 
 const form = reactive({ name: '', description: '' })
 const links = ref([])

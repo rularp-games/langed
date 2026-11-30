@@ -40,7 +40,8 @@ export const gamesApi = {
    * @param {{page?, pageSize?, search?, ordering?: 'name'|'-name'|'created_at'|'-created_at',
    *          creator?: number, mine?: boolean, kind?: string|string[]}} [filters]
    *   kind — тип игры (larp | ttrpg | other) или список типов; не задан — все типы.
-   * @returns {Promise<{count:number, hasNext:boolean, hasPrevious:boolean, items:object[]}>}
+   * @returns {Promise<{count:number, totalAll:number|null, hasNext:boolean, hasPrevious:boolean, items:object[]}>}
+   *   totalAll — сколько игр нашлось бы среди всех типов (только при фильтре по типу), иначе null.
    */
   async list({ page = 1, pageSize = 24, search = '', ordering = '', creator, mine, kind } = {}, options) {
     const data = await api.get('/api/games/', {
@@ -55,7 +56,7 @@ export const gamesApi = {
         kind: Array.isArray(kind) ? kind.join(',') : kind,
       },
     })
-    return normalizePage(data, normalizeGame)
+    return { ...normalizePage(data, normalizeGame), totalAll: data?.total_all ?? null }
   },
 
   async get(id, options) {

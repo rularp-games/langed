@@ -1,9 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { KeyRound, LogOut, Pencil } from '@lucide/vue'
+import { KeyRound, Pencil } from '@lucide/vue'
 import { useQueryParam } from '@/composables/useQueryParam'
-import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import ProfileEvents from '@/components/profile/ProfileEvents.vue'
 import ProfileGames from '@/components/profile/ProfileGames.vue'
@@ -26,9 +24,7 @@ const TIME_OPTIONS = [
   { value: 'past', label: 'Прошедшие' },
 ]
 
-const router = useRouter()
 const auth = useAuthStore()
-const toast = useToast()
 
 // Вкладка и период живут в адресной строке: /profile?tab=events&time=past
 const tabParam = useQueryParam('tab', { default: 'runs', resets: ['page'] })
@@ -48,23 +44,9 @@ const email = computed(() => {
   return user?.email && user.email !== user.displayName ? user.email : ''
 })
 
-const loggingOut = ref(false)
+// «Выйти» — в меню пользователя в шапке, а не рядом с «Изменить имя».
 const nameDialogOpen = ref(false)
 const passwordDialogOpen = ref(false)
-
-async function logout() {
-  if (loggingOut.value) return
-  loggingOut.value = true
-  try {
-    await auth.logout()
-    toast.info('Вы вышли из аккаунта')
-    router.push({ name: 'afisha' })
-  } catch (err) {
-    toast.apiError(err, 'Не удалось выйти. Попробуйте ещё раз.')
-  } finally {
-    loggingOut.value = false
-  }
-}
 </script>
 
 <template>
@@ -87,10 +69,6 @@ async function logout() {
         <AppButton v-if="auth.user.hasPasswordLogin" @click="passwordDialogOpen = true">
           <KeyRound :size="16" aria-hidden="true" />
           Сменить пароль
-        </AppButton>
-        <AppButton variant="ghost" :loading="loggingOut" @click="logout">
-          <LogOut :size="16" aria-hidden="true" />
-          Выйти
         </AppButton>
       </div>
     </header>

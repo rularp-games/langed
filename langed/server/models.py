@@ -3,6 +3,8 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from auditlog.registry import auditlog
 
+from .sorting import SORT_NAME_LENGTH, SortNameMixin
+
 
 def event_local_date(value, convention_event):
     """Дата (без времени) в часовом поясе города проведения конвента"""
@@ -86,7 +88,7 @@ class City(models.Model):
         return self.name
 
 
-class Game(models.Model):
+class Game(SortNameMixin, models.Model):
     """Модель игры"""
 
     # Тип игры: кабинетная ролевая, настольная ролевая или другое (настольные, карточные, спектакли)
@@ -98,6 +100,8 @@ class Game(models.Model):
     DEFAULT_KIND = 'larp'
     
     name = models.CharField(max_length=255, verbose_name='Название')
+    # Ключ естественной сортировки по названию (см. server.sorting), считается при сохранении
+    sort_name = models.CharField(max_length=SORT_NAME_LENGTH, blank=True, editable=False, db_index=True)
     kind = models.CharField(
         max_length=10,
         choices=KIND_CHOICES,
@@ -169,10 +173,12 @@ class Game(models.Model):
                 raise ValidationError(message)
 
 
-class Convention(models.Model):
+class Convention(SortNameMixin, models.Model):
     """Модель конвента"""
     
     name = models.CharField(max_length=255, verbose_name='Название')
+    # Ключ естественной сортировки по названию (см. server.sorting), считается при сохранении
+    sort_name = models.CharField(max_length=SORT_NAME_LENGTH, blank=True, editable=False, db_index=True)
     organizers = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         related_name='organized_conventions',
@@ -188,7 +194,7 @@ class Convention(models.Model):
     class Meta:
         verbose_name = 'Конвент'
         verbose_name_plural = 'Конвенты'
-        ordering = ['name']
+        ordering = ['sort_name']
 
     def __str__(self):
         return self.name
@@ -324,10 +330,12 @@ class ConventionEvent(models.Model):
         return self.get_available_slots() == 0
 
 
-class Venue(models.Model):
+class Venue(SortNameMixin, models.Model):
     """Модель площадки (место проведения)"""
     
     name = models.CharField(max_length=255, verbose_name='Название')
+    # Ключ естественной сортировки по названию (см. server.sorting), считается при сохранении
+    sort_name = models.CharField(max_length=SORT_NAME_LENGTH, blank=True, editable=False, db_index=True)
     address = models.TextField(blank=True, verbose_name='Адрес')
     city = models.ForeignKey(
         City,
@@ -357,7 +365,7 @@ class Venue(models.Model):
     class Meta:
         verbose_name = 'Площадка'
         verbose_name_plural = 'Площадки'
-        ordering = ['name']
+        ordering = ['sort_name']
 
     def __str__(self):
         return f'{self.name} ({self.city.name})'
@@ -608,7 +616,7 @@ class Registration(models.Model):
                 ).exists()
                 if not has_confirmed_registration:
                     raise ValidationError(
-                        'Для регистрации на игры конвента необходимо быть подтверждённым участником конвента'
+                        'Записаться на игры конвента могут только подтверждённые участники конвента'
                     )
 
 

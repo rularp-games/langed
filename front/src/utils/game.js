@@ -1,11 +1,19 @@
+import { formatRange, plural } from './format.js'
+
 /**
  * Типы игры (как в модели Game.kind): value — код в API, label — короткое название для бейджей
- * и фильтров, title — полное название для подсказок.
+ * и фильтров, title — полное название для подсказок, counted — формы для счётчика
+ * («1 другая игра», «3 другие игры», «5 других игр»); у аббревиатур формы не нужны.
  */
 export const GAME_KINDS = [
   { value: 'larp', label: 'КРИ', title: 'Кабинетная ролевая игра' },
   { value: 'ttrpg', label: 'НРИ', title: 'Настольная ролевая игра' },
-  { value: 'other', label: 'Другое', title: 'Другая игра: настольная, карточная, спектакль' },
+  {
+    value: 'other',
+    label: 'Другое',
+    title: 'Другая игра: настольная, карточная, спектакль',
+    counted: ['другая игра', 'другие игры', 'других игр'],
+  },
 ]
 /** Тип игры по умолчанию — КРИ. */
 export const DEFAULT_GAME_KIND = 'larp'
@@ -13,6 +21,29 @@ export const DEFAULT_GAME_KIND = 'larp'
 /** Тип игры по коду: { value, label, title }; неизвестный код — тип по умолчанию. */
 export function gameKind(value) {
   return GAME_KINDS.find((kind) => kind.value === value) ?? GAME_KINDS[0]
+}
+
+/**
+ * Счётчик каталога: «351 игра» без фильтра по типу; с фильтром — «279 КРИ из 351»,
+ * где 351 — сколько нашлось бы среди всех типов (totalAll; без него — только число по типу).
+ */
+export function catalogCountLabel(count, kind, totalAll = null) {
+  if (!kind || kind === 'all') return `${count} ${plural(count, ['игра', 'игры', 'игр'])}`
+  const { label, counted } = gameKind(kind)
+  const text = `${count} ${counted ? plural(count, counted) : label}`
+  return totalAll === null || totalAll === undefined ? text : `${text} из ${totalAll}`
+}
+
+/**
+ * Число игроков с подписью: «8–12 игроков», «2–4 игрока», «6 игроков», «от 5 игроков», «до 1 игрока»
+ * либо null, если не указано. Склонение — по последнему числу; после «от»/«до» — родительный падеж.
+ */
+export function playersLabel(min, max) {
+  const range = formatRange(min, max)
+  if (!range) return null
+  const last = Number(range.match(/(\d+)$/)[1])
+  const forms = /^(от|до) /.test(range) ? ['игрока', 'игроков', 'игроков'] : ['игрок', 'игрока', 'игроков']
+  return `${range} ${plural(last, forms)}`
 }
 
 /** Возрастные рейтинги игры (как в модели Game.age_rating); '' — не указан. */
@@ -45,6 +76,24 @@ export function gameFacts(game) {
     { key: 'male', label: 'Мужские роли', short: 'Муж. роли', value: formatCount(game.maleRolesMin, game.maleRolesMax) },
     { key: 'technicians', label: 'Игротехники', value: Number(game.technicians) > 0 ? String(game.technicians) : null },
   ].filter((fact) => fact.value !== null)
+}
+
+// Короткие подписи состава для строки карточки: «Игроки 2–5 · Ж до 3 · М до 3».
+const COMPOSITION_SHORT = { players: 'Игроки', female: 'Ж', male: 'М', technicians: 'Тех.' }
+
+/**
+ * Состав одной строкой для карточки: { short: 'Игроки 2–5 · Ж до 3', full: 'Игроки: 2–5, женские роли: до 3' }
+ * либо null, если ничего не указано. full — для подсказки и экранного диктора.
+ */
+export function compositionLine(game) {
+  const facts = gameFacts(game)
+  if (!facts.length) return null
+  return {
+    short: facts.map((fact) => `${COMPOSITION_SHORT[fact.key]} ${fact.value}`).join(' · '),
+    full: facts
+      .map((fact, index) => `${index ? fact.label.toLowerCase() : fact.label}: ${fact.value}`)
+      .join(', '),
+  }
 }
 
 // Ссылка в тексте: http(s)://… или адрес без схемы на распространённых площадках.

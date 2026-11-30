@@ -3,7 +3,10 @@
 
 Адреса повторяют маршруты Vue Router (front/src/router/index.js). Если объекта нет или адрес
 не совпадает ни с одним маршрутом, отдаётся та же SPA со статусом 404 — Vue покажет страницу
-«не найдено» (или «запись не найдена» на странице объекта).
+«не найдено» (или «Игра не найдена» и т. п. на странице объекта) с тем же заголовком вкладки.
+
+Заголовки — как во frontend: «X — Langed» для просмотра, «Редактирование: X — Langed» для правки,
+«Новая игра — Langed» для создания.
 """
 import re
 from dataclasses import dataclass
@@ -33,7 +36,11 @@ HEAD_END_RE = re.compile(r'</head>', re.I)
 
 
 class PageNotFound(Exception):
-    """Объекта страницы нет — ответ 404"""
+    """Объекта страницы нет — ответ 404; title — заголовок вкладки («Игра не найдена»)"""
+
+    def __init__(self, title=NOT_FOUND_TITLE):
+        super().__init__(title)
+        self.title = title
 
 
 @dataclass
@@ -84,17 +91,22 @@ def poster_url(request, game):
     return request.build_absolute_uri(game.poster.url) if game.poster else ''
 
 
-def get_or_not_found(queryset, pk):
+def get_or_not_found(queryset, pk, not_found_title):
     obj = queryset.filter(pk=pk).first()
     if obj is None:
-        raise PageNotFound
+        raise PageNotFound(not_found_title)
     return obj
 
 
+def edit_title(title):
+    """Заголовок страницы правки — как во frontend (usePageTitle на страницах редактирования)"""
+    return f'Редактирование: {title}'
+
+
 def game_page(request, pk, edit=False):
-    game = get_or_not_found(Game.objects.all(), pk)
+    game = get_or_not_found(Game.objects.all(), pk, 'Игра не найдена')
     if edit:
-        return PageMeta(f'{game.name} — редактирование')
+        return PageMeta(edit_title(game.name))
     kind = dict(Game.KIND_CHOICES).get(game.kind, '')
     return PageMeta(
         title=game.name,
@@ -104,9 +116,9 @@ def game_page(request, pk, edit=False):
 
 
 def run_page(request, pk, edit=False):
-    run = get_or_not_found(Run.objects.select_related('game', 'city'), pk)
+    run = get_or_not_found(Run.objects.select_related('game', 'city'), pk, 'Прогон не найден')
     if edit:
-        return PageMeta(f'Редактирование: {run.game.name}')
+        return PageMeta(edit_title(run.game.name))
     when = format_run_datetime(run)
     return PageMeta(
         title=f'{run.game.name} — {when}',
@@ -116,9 +128,9 @@ def run_page(request, pk, edit=False):
 
 
 def convention_page(request, pk, edit=False):
-    convention = get_or_not_found(Convention.objects.all(), pk)
+    convention = get_or_not_found(Convention.objects.all(), pk, 'Конвент не найден')
     if edit:
-        return PageMeta(f'{convention.name} — редактирование')
+        return PageMeta(edit_title(convention.name))
     return PageMeta(
         title=convention.name,
         description=describe(convention.description) or describe(f'Конвент «{convention.name}» на {SITE_NAME}.'),
@@ -126,10 +138,12 @@ def convention_page(request, pk, edit=False):
 
 
 def event_page(request, pk, edit=False):
-    event = get_or_not_found(ConventionEvent.objects.select_related('convention', 'city', 'venue'), pk)
-    if edit:
-        return PageMeta(f'{event.convention.name} — расписание')
+    event = get_or_not_found(
+        ConventionEvent.objects.select_related('convention', 'city', 'venue'), pk, 'Проведение не найдено'
+    )
     dates = format_date_range(event.date_start, event.date_end)
+    if edit:
+        return PageMeta(edit_title(f'{event.convention.name}, {dates}'))
     place = ', '.join(filter(None, [event.city.name, event.venue.name if event.venue else '']))
     return PageMeta(
         title=f'{event.convention.name}, {dates}',
@@ -138,9 +152,9 @@ def event_page(request, pk, edit=False):
 
 
 def venue_page(request, pk, edit=False):
-    venue = get_or_not_found(Venue.objects.select_related('city'), pk)
+    venue = get_or_not_found(Venue.objects.select_related('city'), pk, 'Площадка не найдена')
     if edit:
-        return PageMeta(f'{venue.name} — редактирование')
+        return PageMeta(edit_title(venue.name))
     place = ', '.join(filter(None, [venue.city.name, venue.address.strip()]))
     return PageMeta(title=venue.name, description=describe(f'{place}.', venue.description))
 
@@ -196,8 +210,8 @@ def resolve_page(request):
         if match:
             try:
                 return handler(request, **match.groupdict()), 200
-            except PageNotFound:
-                break
+            except PageNotFound as error:
+                return PageMeta(error.title), 404
     return PageMeta(NOT_FOUND_TITLE), 404
 
 

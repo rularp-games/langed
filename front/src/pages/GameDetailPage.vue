@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ExternalLink, Link, Pencil, Trash2 } from '@lucide/vue'
+import { ArrowDown, ExternalLink, Link, Pencil, Trash2 } from '@lucide/vue'
 import { gamesApi } from '@/api/games'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
@@ -14,6 +14,7 @@ import GameRuns from '@/components/game/GameRuns.vue'
 import PersonLinks from '@/components/game/PersonLinks.vue'
 import PeopleEditor from '@/components/PeopleEditor.vue'
 import PosterImage from '@/components/PosterImage.vue'
+import RunCard from '@/components/RunCard.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
@@ -52,6 +53,14 @@ const hostGroups = computed(() =>
   authorsInfo.value.hosts.map((group) => ({ title: group.title, rows: groupEditions(group.editions) })),
 )
 const deleting = ref(false)
+
+// Ближайший прогон из блока «Прогоны» ({ next, count }): на телефоне он показывается сразу под
+// заголовком, а не после всего анонса.
+const upcoming = ref(null)
+watch(
+  () => props.id,
+  () => (upcoming.value = null),
+)
 
 async function copyLink() {
   try {
@@ -142,6 +151,21 @@ async function removeGame() {
         </template>
       </PageHeader>
 
+      <div v-if="upcoming" class="game__next">
+        <template v-if="upcoming.next">
+          <h2 class="game__aside-title">Ближайший прогон</h2>
+          <RunCard :run="upcoming.next" :show-game="false" />
+          <RouterLink v-if="upcoming.count > 1" :to="{ hash: '#game-runs' }" class="game__next-link">
+            <ArrowDown :size="16" aria-hidden="true" />
+            Все ближайшие прогоны ({{ upcoming.count }})
+          </RouterLink>
+        </template>
+        <RouterLink v-else :to="{ hash: '#game-runs' }" class="game__next-link">
+          <ArrowDown :size="16" aria-hidden="true" />
+          Ближайшие прогоны
+        </RouterLink>
+      </div>
+
       <article class="game">
         <div class="game__main">
           <section v-if="game.announcement" aria-labelledby="game-announcement">
@@ -155,7 +179,7 @@ async function removeGame() {
             <p class="prose">{{ game.redFlags }}</p>
           </section>
 
-          <GameRuns :game-id="game.id" class="game__runs" />
+          <GameRuns id="game-runs" :game-id="game.id" class="game__runs" @upcoming="upcoming = $event" />
         </div>
 
         <aside class="game__aside">
@@ -244,6 +268,19 @@ async function removeGame() {
 .game__runs {
   padding-top: var(--space-6);
   border-top: 1px solid var(--border);
+  scroll-margin-top: var(--header-height);
+}
+/* Ближайший прогон под заголовком — только на телефоне: на широком экране блок «Прогоны» и так виден. */
+.game__next {
+  display: none;
+}
+.game__next-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  min-height: 1.75rem;
+  font-size: var(--text-sm);
 }
 .game__line {
   margin-bottom: var(--space-1);
@@ -327,6 +364,17 @@ async function removeGame() {
   }
   .game__poster {
     max-height: 320px;
+  }
+}
+@media (max-width: 639px) {
+  .game__next {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-6);
+  }
+  .game__poster {
+    max-height: 200px;
   }
 }
 </style>

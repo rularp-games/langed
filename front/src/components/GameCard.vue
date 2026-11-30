@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { Drama } from '@lucide/vue'
 import { gameAuthorsShort } from '@/utils/authors'
 import AppCard from './ui/AppCard.vue'
 import GameMeta from './game/GameMeta.vue'
@@ -17,13 +18,13 @@ const creators = computed(() => gameAuthorsShort(props.game))
 
 <template>
   <AppCard as="article" :to="{ name: 'game', params: { id: game.id } }" padding="none" class="game-card">
-    <!-- У большинства игр каталога постера нет: пустую рамку не рисуем, карточка остаётся текстовой. -->
-    <PosterImage v-if="game.poster" :src="game.poster" alt="" class="game-card__poster" />
+    <!-- Рамка постера есть всегда: без постера — нейтральная заглушка, чтобы карточки в сетке были одинаковыми. -->
+    <PosterImage :src="game.poster" alt="" :placeholder="Drama" class="game-card__poster" />
     <div class="game-card__body">
       <h2 class="game-card__title">{{ game.name }}</h2>
       <p v-if="creators" class="game-card__creators">{{ creators }}</p>
       <p v-if="game.announcementExcerpt" class="game-card__excerpt">{{ game.announcementExcerpt }}</p>
-      <GameMeta :game="game" class="game-card__meta" />
+      <GameMeta :game="game" compact class="game-card__meta" />
     </div>
   </AppCard>
 </template>

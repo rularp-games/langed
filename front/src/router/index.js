@@ -114,7 +114,10 @@ router.beforeEach(async (to, from) => {
   return true
 })
 
-router.afterEach((to) => {
+router.afterEach((to, from) => {
+  // Смена только query или hash (вид «сетка/список», поиск, страница списка) — та же страница:
+  // заголовок, поставленный ею через usePageTitle, не сбрасываем.
+  if (from.matched.length && to.path === from.path) return
   document.title = formatTitle(to.meta.title)
 })
 

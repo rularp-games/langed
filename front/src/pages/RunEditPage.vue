@@ -165,17 +165,20 @@ function onCityCreated(city) {
 }
 
 // --- Сохранение ---
-const cancelTo = computed(() => {
-  if (run.value) return { name: 'run', params: { id: run.value.id } }
-  if (event.value) return { name: 'event', params: { id: event.value.id } }
-  if (form.game && queryId('game')) return { name: 'game', params: { id: form.game.id } }
-  return { name: 'afisha' }
-})
+// Назад и «Отмена» ведут туда, откуда открыли форму: к прогону, проведению (?event=),
+// игре (?game=) или на афишу.
 const back = computed(() => {
-  if (run.value) return { to: cancelTo.value, label: run.value.game?.name ?? 'Прогон' }
-  if (event.value) return { to: cancelTo.value, label: event.value.conventionName || 'Конвент' }
+  if (run.value) return { to: { name: 'run', params: { id: run.value.id } }, label: run.value.game?.name ?? 'Прогон' }
+  const eventId = event.value?.id ?? queryId('event')
+  if (eventId) return { to: { name: 'event', params: { id: eventId } }, label: event.value?.conventionName || 'Конвент' }
+  const gameId = queryId('game')
+  if (gameId) {
+    const name = initial.value?.game?.id === Number(gameId) ? initial.value.game.name : ''
+    return { to: { name: 'game', params: { id: gameId } }, label: name || 'Игра' }
+  }
   return { to: { name: 'afisha' }, label: 'Афиша' }
 })
+const cancelTo = computed(() => back.value.to)
 
 function check() {
   const result = {}
@@ -247,7 +250,7 @@ async function submit() {
 <template>
   <div class="container container--narrow">
     <template v-if="error">
-      <PageHeader :back="{ to: { name: 'afisha' }, label: 'Афиша' }" />
+      <PageHeader :back="back" />
       <ErrorState :error="error" title="Не удалось загрузить прогон" not-found-title="Прогон не найден" @retry="reload" />
     </template>
 
@@ -368,7 +371,7 @@ async function submit() {
           <AppInput v-model="form.maxPlayers" type="number" inputmode="numeric" min="1" />
         </FormField>
 
-        <AppCheckbox v-model="form.registrationOpen">Регистрация открыта</AppCheckbox>
+        <AppCheckbox v-model="form.registrationOpen">Запись открыта</AppCheckbox>
 
         <div class="run-form__actions">
           <AppButton type="submit" variant="primary" :loading="saving">

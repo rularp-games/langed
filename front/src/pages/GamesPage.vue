@@ -8,8 +8,7 @@ import { useAuthDialog } from '@/composables/useAuthDialog'
 import { useQueryParam } from '@/composables/useQueryParam'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { plural } from '@/utils/format'
-import { DEFAULT_GAME_KIND, GAME_KINDS, gameKind } from '@/utils/game'
+import { DEFAULT_GAME_KIND, GAME_KINDS, catalogCountLabel, gameKind } from '@/utils/game'
 import GameCard from '@/components/GameCard.vue'
 import GameImportDialog from '@/components/game/GameImportDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -72,11 +71,10 @@ watch(error, (value) => {
   if (value?.status === 404 && page.value > 1) page.value = 1
 })
 
-const countLabel = computed(() => {
-  if (!data.value) return ''
-  const { count } = data.value
-  return `${count} ${plural(count, ['игра', 'игры', 'игр'])}`
-})
+// «279 КРИ из 351» при фильтре по типу, «351 игра» — без него.
+const countLabel = computed(() =>
+  data.value ? catalogCountLabel(data.value.count, kind.value, data.value.totalAll) : '',
+)
 
 const importOpen = ref(false)
 
@@ -106,7 +104,7 @@ function addGame() {
           Добавить игру
         </AppButton>
       </template>
-      <SearchInput v-model="search" label="Поиск по играм" placeholder="Название игры" />
+      <SearchInput v-model="search" label="Поиск по играм" placeholder="Название, автор или описание" />
       <SegmentedControl v-model="kind" :options="KIND_OPTIONS" label="Тип игры" size="sm" />
       <SegmentedControl v-model="sort" :options="SORT_OPTIONS" label="Сортировка" size="sm" />
     </PageHeader>
@@ -127,7 +125,7 @@ function addGame() {
       :title="search ? 'Ничего не нашлось' : kindLabel ? 'Игр этого типа пока нет' : 'Игр пока нет'"
       :description="
         search
-          ? `По запросу «${search}»${kindLabel ? ` среди «${kindLabel}»` : ''} игр нет. Проверьте написание или попробуйте другое название.`
+          ? `По запросу «${search}»${kindLabel ? ` среди «${kindLabel}»` : ''} игр нет. Проверьте написание или поищите по автору.`
           : kindLabel
             ? `В каталоге пока нет игр типа «${kindLabel}».`
             : 'Добавьте первую игру в каталог.'
@@ -168,7 +166,7 @@ function addGame() {
   opacity: 0.6;
 }
 .games-grid__skeleton {
-  height: 180px;
+  height: 320px;
 }
 .games-pagination {
   margin-top: var(--space-8);

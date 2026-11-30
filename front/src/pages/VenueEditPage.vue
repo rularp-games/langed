@@ -39,7 +39,7 @@ const back = computed(() =>
     ? { to: { name: 'venue', params: { id: props.id } }, label: venue.value?.name || 'К площадке' }
     : { to: { name: 'venues' }, label: 'Все площадки' },
 )
-usePageTitle(() => (venue.value ? `${venue.value.name} — редактирование` : ''))
+usePageTitle(() => (venue.value ? `Редактирование: ${venue.value.name}` : ''))
 
 const form = reactive({ name: '', cityId: '', address: '', description: '', capacity: '' })
 const { errors, validate, recheck } = useFormErrors(form, { check })

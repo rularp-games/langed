@@ -4,6 +4,7 @@ import { Search } from '@lucide/vue'
 import { isAbortError } from '@/api/client'
 import { gamesApi } from '@/api/games'
 import { formatRange } from '@/utils/format'
+import { playersLabel } from '@/utils/game'
 import AppButton from './ui/AppButton.vue'
 import AppSpinner from './ui/AppSpinner.vue'
 
@@ -190,7 +191,7 @@ defineExpose({ focus: () => (props.modelValue ? change.value?.$el?.focus() : inp
           @mousemove="active = index"
         >
           <span class="game-picker__name">{{ game.name }}</span>
-          <span v-if="players(game)" class="game-picker__meta">{{ players(game) }} игр.</span>
+          <span v-if="players(game)" class="game-picker__meta">{{ playersLabel(game.playersMin, game.playersMax) }}</span>
         </li>
       </ul>
       <p v-if="!results.length" class="game-picker__status" role="status">
