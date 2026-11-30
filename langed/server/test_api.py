@@ -1576,6 +1576,41 @@ class EventVenueFilterTests(ApiTestCase):
         self.assertEqual(ids(response), [])
         self.assertEqual(self.client.get('/api/convention-events/?venue=abc').status_code, 400)
 
+    def test_venue_filter_with_time(self):
+        """Страница площадки: предстоящие — ближайшие первыми, прошедшие — недавние первыми, с пагинацией"""
+        today = timezone.localdate()
+        past = [
+            ConventionEvent.objects.create(
+                convention=self.convention_other, city=self.moscow, venue=self.venue,
+                date_start=today - timedelta(days=days), date_end=today - timedelta(days=days - 1),
+            )
+            for days in (60, 20, 40)
+        ]
+        later = ConventionEvent.objects.create(
+            convention=self.convention_other, city=self.moscow, venue=self.venue,
+            date_start=today + timedelta(days=40), date_end=today + timedelta(days=41),
+        )
+        # Проведения на другой площадке (и event_past без площадки) в выдачу не попадают
+        ConventionEvent.objects.create(
+            convention=self.convention_other, city=self.kazan, venue=self.venue_kazan,
+            date_start=today + timedelta(days=5), date_end=today + timedelta(days=6),
+        )
+
+        url = f'/api/convention-events/?venue={self.venue.id}'
+        self.assertEqual(ids(self.client.get(f'{url}&time=upcoming')), [self.event.id, later.id])
+
+        response = self.client.get(f'{url}&time=past&page_size=2')
+        self.assertEqual(ids(response), [past[1].id, past[2].id])
+        self.assertEqual(response.data['count'], 3)
+        self.assertIsNotNone(response.data['next'])
+        response = self.client.get(f'{url}&time=past&page_size=2&page=2')
+        self.assertEqual(ids(response), [past[0].id])
+
+        self.assertEqual(
+            ids(self.client.get(url)),
+            [later.id, self.event.id, past[1].id, past[2].id, past[0].id],
+        )
+
 
 class RejectedRegistrationTests(ApiTestCase):
     """Статус «Отклонена» заявки на прогон"""

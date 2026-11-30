@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Pencil, Trash2 } from '@lucide/vue'
+import { ExternalLink, Pencil, Trash2 } from '@lucide/vue'
 import { eventsApi } from '@/api/events'
 import { venuesApi } from '@/api/venues'
 import { useAsyncData } from '@/composables/useAsyncData'
@@ -33,11 +33,34 @@ const { data: venue, error, reload } = useAsyncData((signal) => venuesApi.get(pr
 
 usePageTitle(() => venue.value?.name)
 
-// Ближайшие проведения конвентов на площадке; блок скрыт, пока их нет (и при ошибке загрузки).
-const { data: events } = useAsyncData(
-  (signal) => eventsApi.list({ venue: props.id, time: 'upcoming', pageSize: 6 }, { signal }),
+// События на площадке: все предстоящие (ближайшие первыми), затем несколько последних прошедших
+// и «Показать ещё». Блок скрыт, пока событий нет (и при ошибке загрузки).
+const PAST_FIRST = 3
+const PAST_STEP = 6
+const pastLimit = ref(PAST_FIRST)
+// sync — чтобы при переходе на другую площадку прошедшие запросились один раз и сразу с начальным лимитом.
+watch(
+  () => props.id,
+  () => (pastLimit.value = PAST_FIRST),
+  { flush: 'sync' },
+)
+const { data: upcoming } = useAsyncData(
+  (signal) => eventsApi.list({ venue: props.id, time: 'upcoming', pageSize: 50 }, { signal }),
   { watch: () => props.id },
 )
+const { data: past, loading: pastLoading } = useAsyncData(
+  (signal) => eventsApi.list({ venue: props.id, time: 'past', pageSize: pastLimit.value }, { signal }),
+  { watch: [() => props.id, pastLimit] },
+)
+const hasEvents = computed(() => Boolean(upcoming.value?.items.length || past.value?.items.length))
+
+// Адрес на Яндекс Картах: поиск по городу и адресу.
+const mapUrl = computed(() => {
+  const item = venue.value
+  if (!item?.address) return ''
+  const text = [item.city?.name, item.address].filter(Boolean).join(', ')
+  return `https://yandex.ru/maps/?text=${encodeURIComponent(text)}`
+})
 
 const facts = computed(() => {
   const item = venue.value
@@ -122,11 +145,30 @@ async function removeVenue() {
 
           <VenueRooms :venue-id="venue.id" :rooms="venue.rooms" :editable="venue.canEdit" @update:rooms="setRooms" />
 
-          <section v-if="events?.items.length" aria-labelledby="venue-events">
-            <h2 id="venue-events">Ближайшие проведения конвентов здесь</h2>
-            <ul class="venue__events">
-              <li v-for="event in events.items" :key="event.id"><EventCard :event="event" /></li>
-            </ul>
+          <section v-if="hasEvents" aria-labelledby="venue-events">
+            <h2 id="venue-events">События на площадке</h2>
+            <template v-if="upcoming?.items.length">
+              <h3 class="venue__group">Предстоящие</h3>
+              <ul class="venue__events">
+                <li v-for="event in upcoming.items" :key="event.id"><EventCard :event="event" /></li>
+              </ul>
+            </template>
+            <template v-if="past?.items.length">
+              <h3 class="venue__group">Прошедшие</h3>
+              <ul class="venue__events">
+                <li v-for="event in past.items" :key="event.id"><EventCard :event="event" /></li>
+              </ul>
+              <AppButton
+                v-if="past.hasNext"
+                variant="ghost"
+                size="sm"
+                class="venue__more"
+                :loading="pastLoading"
+                @click="pastLimit += PAST_STEP"
+              >
+                Показать ещё
+              </AppButton>
+            </template>
           </section>
         </div>
 
@@ -135,7 +177,13 @@ async function removeVenue() {
           <dl class="venue__facts">
             <div v-for="fact in facts" :key="fact.key">
               <dt>{{ fact.label }}</dt>
-              <dd>{{ fact.value }}</dd>
+              <dd>
+                {{ fact.value }}
+                <a v-if="fact.key === 'address' && mapUrl" :href="mapUrl" target="_blank" rel="noopener noreferrer" class="venue__map">
+                  Открыть на карте
+                  <ExternalLink :size="14" aria-hidden="true" />
+                </a>
+              </dd>
             </div>
           </dl>
         </aside>
@@ -161,6 +209,15 @@ async function removeVenue() {
 .venue__main h2 {
   margin-bottom: var(--space-2);
   font-size: var(--text-md);
+}
+.venue__group {
+  margin: var(--space-3) 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.venue__more {
+  margin-top: var(--space-2);
 }
 .venue__events {
   display: grid;
@@ -192,6 +249,15 @@ async function removeVenue() {
   overflow-wrap: anywhere;
   font-weight: 550;
   text-align: right;
+}
+.venue__map {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 /* Телефон и планшет: одна колонка, сведения — над описанием и помещениями. */
