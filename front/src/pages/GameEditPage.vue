@@ -42,7 +42,7 @@ const back = computed(() =>
     ? { to: { name: 'game', params: { id: props.id } }, label: game.value?.name || 'К игре' }
     : { to: { name: 'games' }, label: 'Все игры' },
 )
-usePageTitle(() => (game.value ? `${game.value.name} — редактирование` : ''))
+usePageTitle(() => (game.value ? `Редактирование: ${game.value.name}` : ''))
 
 const form = reactive({
   name: '',

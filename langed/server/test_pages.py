@@ -113,12 +113,32 @@ class SpaPagesTests(TestCase):
                 self.assertIn('no-cache', response['Cache-Control'])
 
     def test_not_found_renders_spa(self):
-        response = self.client.get('/games/999999')
+        response = self.client.get('/nothing')
         self.assertEqual(response.status_code, 404)
         self.assertEqual(title(response), 'Страница не найдена — Langed')
+        response = self.client.get('/games/999999')
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(title(response), 'Игра не найдена — Langed')
         content = response.content.decode()
         self.assertIn('<div id="app"></div>', content)
         self.assertIn('/assets/index-abc.js', content)
+
+    def test_entity_not_found_titles(self):
+        cases = {
+            '/games/999999': 'Игра не найдена',
+            '/games/999999/edit': 'Игра не найдена',
+            '/runs/999999': 'Прогон не найден',
+            '/conventions/999999': 'Конвент не найден',
+            '/events/999999': 'Проведение не найдено',
+            '/schedule/999999': 'Проведение не найдено',
+            '/venues/999999/edit': 'Площадка не найдена',
+            '/games/99999999999999999999': 'Страница не найдена',
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(title(response), f'{expected} — Langed')
 
     def test_game_meta(self):
         response = self.client.get(f'/games/{self.game.id}', HTTP_HOST='langed.example')
@@ -174,8 +194,13 @@ class SpaPagesTests(TestCase):
 
     def test_edit_and_list_titles(self):
         cases = {
-            f'/games/{self.game.id}/edit': 'Звёзды, огонь и лёд — редактирование — Langed',
-            f'/events/{self.event.id}/edit': 'Кабинетко-Уикенд — расписание — Langed',
+            f'/games/{self.game.id}/edit': 'Редактирование: Звёзды, огонь и лёд — Langed',
+            f'/runs/{self.game_run.id}/edit': 'Редактирование: Звёзды, огонь и лёд — Langed',
+            f'/conventions/{self.convention.id}/edit': 'Редактирование: Кабинетко-Уикенд — Langed',
+            f'/events/{self.event.id}/edit': 'Редактирование: Кабинетко-Уикенд, 4–6 декабря 2026 — Langed',
+            f'/venues/{self.venue.id}/edit': 'Редактирование: Лофт — Langed',
+            '/runs/new': 'Новый прогон — Langed',
+            '/venues/new': 'Новая площадка — Langed',
             '/': 'Афиша — Langed',
             '/games': 'Игры — Langed',
             '/conventions': 'Конвенты — Langed',

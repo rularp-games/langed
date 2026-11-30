@@ -38,7 +38,7 @@ const confirm = useConfirm()
 const { event, error, reload, myRuns, userId } = useEventSchedule(() => props.id)
 
 const dates = computed(() => (event.value ? formatDateRange(event.value.dateStart, event.value.dateEnd) : ''))
-usePageTitle(() => (event.value ? `${event.value.conventionName} — расписание` : ''))
+usePageTitle(() => (event.value ? `Редактирование: ${event.value.conventionName}, ${dates.value}` : ''))
 
 const back = computed(() => ({ to: { name: 'event', params: { id: props.id } }, label: 'К проведению' }))
 const subtitle = computed(() =>
