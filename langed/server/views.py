@@ -59,7 +59,7 @@ from .serializers import (
     VenueSerializer, RoomSerializer, RegistrationSerializer,
     ConventionScheduleSerializer, ScheduleRunSerializer,
     CommonEventSerializer, ConventionEventRegistrationSerializer,
-    EXCERPT_SOURCE_LENGTH, can_manage_event, can_manage_run_registrations
+    EXCERPT_SOURCE_LENGTH, can_edit_game, can_manage_event, can_manage_run_registrations
 )
 from .oidc import SESSION_PASSWORD_LOGIN
 from .filters import bool_param, choice_param, choices_list_param, count_subquery, int_param
@@ -254,11 +254,10 @@ class GameViewSet(viewsets.ModelViewSet):
         return [AllowAny()]
 
     def check_object_permissions(self, request, obj):
-        """Проверяем, что пользователь — создатель игры или staff"""
+        """Проверяем, что пользователь — создатель игры или администратор (staff, суперпользователь)"""
         super().check_object_permissions(request, obj)
         if request.method in ['PUT', 'PATCH', 'DELETE'] or self.action in ['add_creator', 'remove_creator']:
-            if not request.user.is_staff and request.user not in obj.creators.all():
-                from rest_framework.exceptions import PermissionDenied
+            if not can_edit_game(request.user, obj):
                 raise PermissionDenied('Только создатель игры может её редактировать')
     
     def perform_create(self, serializer):

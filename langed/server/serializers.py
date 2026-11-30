@@ -59,6 +59,20 @@ def get_request_user(serializer):
     return request.user
 
 
+def has_staff_rights(user):
+    """Администратор портала (staff или суперпользователь): правит и удаляет любые записи"""
+    return bool(user and user.is_authenticated and (user.is_staff or user.is_superuser))
+
+
+def can_edit_game(user, game):
+    """Может ли пользователь редактировать и удалять игру: автор игры или администратор"""
+    if user is None or not user.is_authenticated:
+        return False
+    if has_staff_rights(user):
+        return True
+    return user in game.creators.all()
+
+
 def is_event_organizer(user, event):
     """
     Является ли пользователь организатором проведения или его конвента.
@@ -322,12 +336,7 @@ class GameListSerializer(serializers.ModelSerializer):
 
     def get_can_edit(self, obj):
         """Проверяем, может ли текущий пользователь редактировать игру"""
-        user = get_request_user(self)
-        if user is None:
-            return False
-        if user.is_staff:
-            return True
-        return user in obj.creators.all()
+        return can_edit_game(get_request_user(self), obj)
 
 
 class GameCompactSerializer(serializers.ModelSerializer):
@@ -376,12 +385,7 @@ class GameSerializer(serializers.ModelSerializer):
     
     def get_can_edit(self, obj):
         """Проверяем, может ли текущий пользователь редактировать игру"""
-        request = self.context.get('request')
-        if not request or not request.user.is_authenticated:
-            return False
-        if request.user.is_staff:
-            return True
-        return request.user in obj.creators.all()
+        return can_edit_game(get_request_user(self), obj)
 
     def validate_poster(self, value):
         """Постер — JPEG, PNG или WebP не больше 5 МБ"""

@@ -283,6 +283,35 @@ class GameApiTests(ApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data['creators']), 1)
 
+    def test_admins_edit_and_delete_any_game(self):
+        """Staff и суперпользователь правят и удаляют любую игру, в том числе импортированную без авторов"""
+        superuser = User.objects.create(username='root', is_superuser=True)
+        for admin in (self.staff, superuser):
+            with self.subTest(user=admin.username):
+                game = Game.objects.create(name='Imported game')
+                url = f'/api/games/{game.id}/'
+                self.login(admin)
+                self.assertTrue(self.client.get(url).data['can_edit'])
+                response = self.client.get('/api/games/?search=imported')
+                self.assertTrue(response.data['results'][0]['can_edit'])
+                response = self.client.patch(url, {'name': 'Renamed game'}, format='json')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['name'], 'Renamed game')
+                response = self.client.post(f'{url}add_creator/', {'username': 'player'})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.client.delete(url).status_code, 204)
+                self.assertFalse(Game.objects.filter(pk=game.pk).exists())
+
+    def test_creator_rights_are_unchanged(self):
+        url = f'/api/games/{self.game.id}/'
+        self.login(self.stranger)
+        self.assertFalse(self.client.get(url).data['can_edit'])
+        self.assertEqual(self.client.patch(url, {'name': 'Чужая'}, format='json').status_code, 403)
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.login(self.master)
+        self.assertTrue(self.client.get(url).data['can_edit'])
+        self.assertEqual(self.client.patch(url, {'name': 'Своя'}, format='json').status_code, 200)
+
 
 class RunListTests(ApiTestCase):
     """Фильтры и состав списка прогонов"""
