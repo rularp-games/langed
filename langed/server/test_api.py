@@ -246,6 +246,20 @@ class GameApiTests(ApiTestCase):
         response = self.client.get('/api/games/?ordering=created_at')
         self.assertEqual(ids(response), [self.game_other.id, self.game.id])
 
+    def test_search_ignores_yo_and_case(self):
+        game = Game.objects.create(name='Звёзды, огонь и лёд')
+        for query in ('звезды', 'ЗВЁЗДЫ', 'Звезды', 'огонь и лед', 'ЛЁД'):
+            with self.subTest(query=query):
+                self.assertEqual(ids(self.client.get('/api/games/', {'search': query})), [game.id])
+        Game.objects.create(name='ЁЛКА')
+        self.assertEqual(self.client.get('/api/games/', {'search': 'елка'}).data['count'], 1)
+        self.assertEqual(self.client.get('/api/games/', {'search': 'звездочёт'}).data['count'], 0)
+
+    def test_search_escapes_like_wildcards(self):
+        game = Game.objects.create(name='100% правды')
+        self.assertEqual(ids(self.client.get('/api/games/', {'search': '100%'})), [game.id])
+        self.assertEqual(self.client.get('/api/games/', {'search': '_'}).data['count'], 0)
+
     def test_invalid_ordering(self):
         response = self.client.get('/api/games/?ordering=announcement')
         self.assertEqual(response.status_code, 400)
@@ -741,6 +755,12 @@ class ConventionAndVenueApiTests(ApiTestCase):
         response = self.client.get('/api/conventions/?search=alpha')
         self.assertEqual(ids(response), [self.convention.id])
 
+    def test_convention_search_ignores_yo_and_case(self):
+        convention = Convention.objects.create(name='Зимний Ёжик')
+        for query in ('ежик', 'ЁЖИК', 'зимний ёж'):
+            with self.subTest(query=query):
+                self.assertEqual(ids(self.client.get('/api/conventions/', {'search': query})), [convention.id])
+
     def test_convention_item(self):
         response = self.client.get('/api/conventions/')
         self.assertEqual(ids(response), [self.convention.id, self.convention_other.id])
@@ -762,6 +782,12 @@ class ConventionAndVenueApiTests(ApiTestCase):
     def test_venue_search(self):
         self.assertEqual(ids(self.client.get('/api/venues/?search=loft')), [self.venue.id])
         self.assertEqual(ids(self.client.get('/api/venues/?search=kremlin')), [self.venue_kazan.id])
+
+    def test_venue_search_ignores_yo_and_case(self):
+        venue = Venue.objects.create(name='Клуб «Пчёлка»', address='ул. Королёва, 5', city=self.moscow)
+        for query in ('пчелка', 'ПЧЁЛКА', 'королева', 'УЛ. КОРОЛЁВА'):
+            with self.subTest(query=query):
+                self.assertEqual(ids(self.client.get('/api/venues/', {'search': query})), [venue.id])
 
     def test_venue_city_filter(self):
         response = self.client.get(f'/api/venues/?city={self.kazan.id}')

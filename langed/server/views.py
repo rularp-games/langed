@@ -62,7 +62,9 @@ from .serializers import (
     EXCERPT_SOURCE_LENGTH, can_edit_game, can_manage_event, can_manage_run_registrations
 )
 from .oidc import SESSION_PASSWORD_LOGIN
-from .filters import bool_param, choice_param, choices_list_param, count_subquery, int_param
+from .filters import (
+    bool_param, choice_param, choices_list_param, count_subquery, int_param, search_filter
+)
 from .pagination import StandardPagination
 
 TIME_CHOICES = ('upcoming', 'past', 'all')
@@ -219,10 +221,8 @@ class GameViewSet(viewsets.ModelViewSet):
             _announcement_head=Substr('announcement', 1, EXCERPT_SOURCE_LENGTH)
         )
 
-        # Поиск по названию
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(name__icontains=search)
+        # Поиск по названию (без учёта регистра и разницы ё/е)
+        queryset = search_filter(queryset, self.request, ['name'])
 
         # Фильтр по типу игры: ?kind=larp или ?kind=larp,ttrpg; без параметра — все
         kinds = choices_list_param(self.request, 'kind', GAME_KINDS)
@@ -758,10 +758,8 @@ class VenueViewSet(viewsets.ModelViewSet):
         if self.action != 'list':
             return queryset
 
-        # Поиск по названию и адресу
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(Q(name__icontains=search) | Q(address__icontains=search))
+        # Поиск по названию и адресу (без учёта регистра и разницы ё/е)
+        queryset = search_filter(queryset, self.request, ['name', 'address'])
 
         # Фильтр по городу
         city_id = int_param(self.request, 'city')
@@ -813,10 +811,8 @@ class ConventionViewSet(viewsets.ModelViewSet):
 
         queryset = queryset.annotate(_events_count=count_subquery(ConventionEvent.objects.all(), 'convention'))
 
-        # Поиск по названию
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(name__icontains=search)
+        # Поиск по названию (без учёта регистра и разницы ё/е)
+        queryset = search_filter(queryset, self.request, ['name'])
 
         return queryset.order_by('name', 'id')
 
