@@ -21,7 +21,7 @@ function applyTheme(theme) {
 
 let nextToastId = 1
 
-/** Состояние интерфейса: тема, уведомления, глобальный диалог подтверждения. */
+/** Состояние интерфейса: тема, уведомления, глобальный диалог подтверждения, раздел шапки. */
 export const useUiStore = defineStore('ui', () => {
   // --- Тема ---
   const theme = ref(readStoredTheme())
@@ -86,7 +86,12 @@ export const useUiStore = defineStore('ui', () => {
     modals.value = modals.value.filter((item) => item !== element)
   }
 
+  // --- Раздел шапки, заданный страницей (см. usePageSection) ---
+  // {path, section}: действует, только пока открыт этот путь; иначе — meta.section маршрута.
+  const pageSection = shallowRef(null)
+
   return {
+    pageSection,
     topModal,
     registerModal,
     unregisterModal,
