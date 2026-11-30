@@ -8,6 +8,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { withUrlScheme } from '@/utils/format'
 import { AGE_RATINGS, DEFAULT_GAME_KIND, GAME_KINDS, safeHref } from '@/utils/game'
 import PosterField from '@/components/game/PosterField.vue'
 import RangeField from '@/components/game/RangeField.vue'
@@ -125,7 +126,7 @@ function check() {
   if (!form.name.trim()) result.name = 'Укажите название игры'
   else if (form.name.trim().length > 255) result.name = 'Название длиннее 255 символов'
 
-  const sourceUrl = form.sourceUrl.trim()
+  const sourceUrl = withUrlScheme(form.sourceUrl)
   if (sourceUrl && (!safeHref(sourceUrl) || sourceUrl.length > 500)) {
     result.sourceUrl = 'Укажите адрес целиком, начиная с http:// или https://'
   }
@@ -148,7 +149,7 @@ function payload() {
     announcement: form.announcement.trim(),
     redFlags: form.redFlags.trim(),
     authorsText: form.authorsText.trim(),
-    sourceUrl: form.sourceUrl.trim(),
+    sourceUrl: withUrlScheme(form.sourceUrl),
     ageRating: form.ageRating,
     playersMin: toCount(form.playersMin),
     playersMax: toCount(form.playersMax),

@@ -6,6 +6,7 @@ import { LINK_TYPES, conventionsApi } from '@/api/conventions'
 import { useConfirm } from '@/composables/useConfirm'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
+import { withUrlScheme } from '@/utils/format'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
@@ -28,7 +29,7 @@ const confirm = useConfirm()
 const editing = ref(null)
 const form = reactive({ type: 'website', url: '', title: '' })
 const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
-  check: () => ({ url: normalizeUrl(form.url) ? '' : 'Укажите адрес ссылки' }),
+  check: () => ({ url: withUrlScheme(form.url) ? '' : 'Укажите адрес ссылки' }),
 })
 const formError = ref('')
 const saving = ref(false)
@@ -41,17 +42,11 @@ function openForm(link = null) {
   formError.value = ''
 }
 
-/** Адрес без схемы дополняем https://, иначе backend его не примет. */
-function normalizeUrl(value) {
-  const url = value.trim()
-  return url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? `https://${url}` : url
-}
-
 async function save() {
   if (saving.value) return
   formError.value = ''
   if (!validate()) return
-  const url = normalizeUrl(form.url)
+  const url = withUrlScheme(form.url)
   const data = { conventionId: props.conventionId, url, type: form.type, title: form.title.trim() }
   saving.value = true
   try {

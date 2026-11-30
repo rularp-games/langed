@@ -20,6 +20,16 @@ export function formatRange(min, max) {
   return lo ? `от ${lo}` : `до ${hi}`
 }
 
+/**
+ * Адрес со схемой: «vk.com/test» → «https://vk.com/test». Адреса со схемой (http://, mailto: …)
+ * и пустая строка не меняются, лишние пробелы по краям убираются.
+ */
+export function withUrlScheme(value) {
+  const url = String(value ?? '').trim()
+  if (!url || /^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^(mailto|tel):/i.test(url)) return url
+  return url.startsWith('//') ? `https:${url}` : `https://${url}`
+}
+
 /** Инициалы для аватара: «Анна Смирнова» → «АС». */
 export function initials(name) {
   const parts = String(name || '')
