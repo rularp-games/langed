@@ -1719,3 +1719,71 @@ class RunWithoutPlayerLimitTests(ApiTestCase):
         response = self.client.post(f'/api/runs/{self.run_free.id}/register/', {})
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data['registration']['status'], 'waitlist')
+
+
+class ScheduleRunMastersTests(ApiTestCase):
+    """Мастера прогонов, добавленных организатором из редактора расписания"""
+
+    def add_run(self, **extra):
+        day = self.event.date_start.isoformat()
+        payload = {'game_id': self.game.id, 'date': f'{day}T15:00:00', **extra}
+        return self.client.post(f'/api/convention-events/{self.event.id}/add_run/', payload, format='json')
+
+    def test_organizer_is_not_master_by_default(self):
+        self.login(self.organizer)
+        response = self.add_run()
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['masters'], [])
+        self.assertFalse(Run.objects.get(id=response.data['id']).masters.exists())
+
+    def test_organizer_can_pick_themselves(self):
+        self.login(self.organizer)
+        response = self.add_run(as_master=True)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual([m['id'] for m in response.data['masters']], [self.organizer.id])
+
+    def test_organizers_edit_run_without_masters(self):
+        self.login(self.organizer)
+        run_id = self.add_run().data['id']
+        for user in (self.organizer, self.conv_organizer, self.staff):
+            with self.subTest(user=user.username):
+                self.login(user)
+                url = f'/api/runs/{run_id}/'
+                self.assertTrue(self.client.get(url).data['can_edit'])
+                self.assertEqual(self.client.patch(url, {'duration': 120}, format='json').status_code, 200)
+                response = self.client.patch(
+                    f'/api/convention-events/{self.event.id}/update_run/',
+                    {'run_id': run_id, 'duration': 150}, format='json',
+                )
+                self.assertEqual(response.status_code, 200)
+                response = self.client.post(f'/api/runs/{run_id}/add_master/', {'username': 'master'})
+                self.assertEqual(response.status_code, 200)
+                response = self.client.post(f'/api/runs/{run_id}/remove_master/', {'user_id': self.master.id})
+                self.assertEqual(response.status_code, 200)
+        self.login(self.player)
+        self.assertFalse(self.client.get(f'/api/runs/{run_id}/').data['can_edit'])
+        self.assertEqual(self.client.patch(f'/api/runs/{run_id}/', {'duration': 90}, format='json').status_code, 403)
+
+    def test_last_master_of_convention_run_can_be_removed(self):
+        self.login(self.organizer)
+        url = f'/api/runs/{self.run_convention.id}/remove_master/'
+        response = self.client.post(url, {'user_id': self.stranger.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['masters'], [])
+        self.assertTrue(response.data['can_edit'])
+
+    def test_last_master_of_standalone_run_stays(self):
+        self.login(self.master)
+        response = self.client.post(f'/api/runs/{self.run_soon.id}/remove_master/', {'user_id': self.master.id})
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(self.run_soon.masters.filter(id=self.master.id).exists())
+
+    def test_standalone_run_creator_becomes_master(self):
+        self.login(self.master)
+        payload = {
+            'game_id': self.game.id, 'city_id': self.moscow.id,
+            'date': (timezone.localdate() + timedelta(days=3)).isoformat() + 'T18:00:00',
+        }
+        response = self.client.post('/api/runs/', payload, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual([m['id'] for m in response.data['masters']], [self.master.id])

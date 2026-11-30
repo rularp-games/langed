@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ApiError, isAbortError } from '@/api/client'
 import { eventsApi } from '@/api/events'
 import { venuesApi } from '@/api/venues'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import CitySelect from '@/components/CitySelect.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -31,7 +32,10 @@ const open = defineModel('open', { type: Boolean, default: false })
 const toast = useToast()
 const formEl = ref(null)
 const form = reactive({ cityId: '', venueId: '', dateStart: '', dateEnd: '', capacity: '', registrationOpen: true })
-const errors = ref({})
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check,
+  fields: { dateEnd: ['dateStart', 'dateEnd'], venueId: ['cityId', 'venueId'] },
+})
 const formError = ref('')
 const saving = ref(false)
 
@@ -81,7 +85,6 @@ watch(
   open,
   (value) => {
     if (!value) return
-    errors.value = {}
     formError.value = ''
     const event = props.event
     Object.assign(form, {
@@ -92,6 +95,7 @@ watch(
       capacity: event?.capacity ?? '',
       registrationOpen: event?.registrationOpen ?? true,
     })
+    resetErrors()
     loadVenues(form.cityId)
   },
   { immediate: true },
@@ -109,7 +113,7 @@ function onStartChange(value) {
   form.dateStart = value
 }
 
-function validate() {
+function check() {
   const result = {}
   if (!form.cityId) result.cityId = 'Выберите город'
   if (!form.dateStart) result.dateStart = 'Укажите дату начала'
@@ -119,8 +123,7 @@ function validate() {
     const capacity = Number(form.capacity)
     if (!Number.isInteger(capacity) || capacity < 1) result.capacity = 'Укажите целое число не меньше 1'
   }
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 function applyError(err) {
@@ -180,7 +183,7 @@ async function submit() {
 
 <template>
   <AppDialog v-model:open="open" :title="title" size="md" :dismissible="!saving">
-    <form id="event-form" ref="formEl" class="event-form" novalidate @submit.prevent="submit">
+    <form id="event-form" ref="formEl" class="event-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
       <p v-if="name" class="event-form__convention">Конвент: <strong>{{ name }}</strong></p>

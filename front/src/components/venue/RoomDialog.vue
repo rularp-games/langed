@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { venuesApi } from '@/api/venues'
+import { useFormErrors } from '@/composables/useFormErrors'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppCheckbox from '@/components/ui/AppCheckbox.vue'
@@ -18,7 +19,9 @@ const emit = defineEmits(['saved'])
 const open = defineModel('open', { type: Boolean, default: false })
 
 const form = reactive({ name: '', blackbox: false })
-const nameError = ref('')
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check: () => ({ name: form.name.trim() ? '' : 'Укажите название помещения' }),
+})
 const formError = ref('')
 const saving = ref(false)
 const isEdit = computed(() => Boolean(props.room))
@@ -27,20 +30,16 @@ watch(open, (value) => {
   if (!value) return
   form.name = props.room?.name ?? ''
   form.blackbox = props.room?.blackbox ?? false
-  nameError.value = ''
+  resetErrors()
   formError.value = ''
   saving.value = false
 })
 
 async function submit() {
   if (saving.value) return
-  nameError.value = ''
   formError.value = ''
+  if (!validate()) return
   const name = form.name.trim()
-  if (!name) {
-    nameError.value = 'Укажите название помещения'
-    return
-  }
   saving.value = true
   try {
     const data = { name, blackbox: form.blackbox }
@@ -50,8 +49,8 @@ async function submit() {
     emit('saved', saved)
     open.value = false
   } catch (err) {
-    nameError.value = err?.field?.('name') ?? ''
-    if (!nameError.value) formError.value = err?.detail || 'Не удалось сохранить помещение. Попробуйте ещё раз.'
+    errors.value = { name: err?.field?.('name') }
+    if (!errors.value.name) formError.value = err?.detail || 'Не удалось сохранить помещение. Попробуйте ещё раз.'
   } finally {
     saving.value = false
   }
@@ -60,9 +59,9 @@ async function submit() {
 
 <template>
   <AppDialog v-model:open="open" :title="isEdit ? 'Помещение' : 'Новое помещение'" :dismissible="!saving">
-    <form id="room-form" class="room-form" novalidate @submit.prevent="submit">
+    <form id="room-form" class="room-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
-      <FormField label="Название" :error="nameError" required>
+      <FormField label="Название" :error="errors.name" required>
         <AppInput v-model="form.name" maxlength="255" autocomplete="off" autofocus placeholder="Например, «Малый зал»" />
       </FormField>
       <div>

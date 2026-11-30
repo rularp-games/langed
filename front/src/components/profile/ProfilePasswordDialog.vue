@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, reactive, ref, watch } from 'vue'
 import { authApi } from '@/api/auth'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -16,27 +17,26 @@ const open = defineModel('open', { type: Boolean, default: false })
 const toast = useToast()
 const formEl = ref(null)
 const form = reactive({ currentPassword: '', newPassword: '' })
-const errors = ref({})
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, { check })
 const formError = ref('')
 const saving = ref(false)
 
 watch(open, (value) => {
   if (!value) return
   Object.assign(form, { currentPassword: '', newPassword: '' })
-  errors.value = {}
+  resetErrors()
   formError.value = ''
   saving.value = false
 })
 
-function validate() {
+function check() {
   const result = {}
   if (!form.currentPassword) result.currentPassword = 'Введите текущий пароль'
   if (!form.newPassword) result.newPassword = 'Введите новый пароль'
   else if (form.newPassword.length < PASSWORD_MIN_LENGTH) {
     result.newPassword = `Пароль должен быть не короче ${PASSWORD_MIN_LENGTH} символов`
   }
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 async function focusFirstError() {
@@ -71,7 +71,7 @@ async function submit() {
 
 <template>
   <AppDialog v-model:open="open" title="Сменить пароль" :dismissible="!saving">
-    <form id="profile-password-form" ref="formEl" class="profile-form" novalidate @submit.prevent="submit">
+    <form id="profile-password-form" ref="formEl" class="profile-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
       <FormField label="Текущий пароль" :error="errors.currentPassword">
         <AppInput

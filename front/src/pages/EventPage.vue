@@ -57,6 +57,14 @@ async function copyLink() {
   }
 }
 
+// Своя заявка подана или отменена: обновляем проведение и таблицу заявок у организатора.
+const registrationsTable = ref(null)
+
+function onMyRegistrationChanged() {
+  reload()
+  registrationsTable.value?.reload()
+}
+
 // add_/remove_organizer возвращают проведение без расписания — берём из ответа только организаторов.
 async function addOrganizer(user) {
   const updated = await eventsApi.addOrganizer(event.value.id, user.username)
@@ -162,7 +170,7 @@ async function removeOrganizer(person) {
             </section>
           </div>
 
-          <EventRegistration :event="event" class="event__registration" @changed="reload" />
+          <EventRegistration :event="event" class="event__registration" @changed="onMyRegistrationChanged" />
         </div>
 
         <section aria-labelledby="event-schedule" class="event__schedule">
@@ -176,7 +184,13 @@ async function removeOrganizer(person) {
           </ScheduleView>
         </section>
 
-        <EventRegistrations v-if="event.canEdit" :event-id="event.id" :capacity="event.capacity" @changed="reload" />
+        <EventRegistrations
+          v-if="event.canEdit"
+          ref="registrationsTable"
+          :event-id="event.id"
+          :capacity="event.capacity"
+          @changed="reload"
+        />
       </div>
     </template>
   </div>

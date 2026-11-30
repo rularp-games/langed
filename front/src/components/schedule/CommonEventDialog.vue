@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Trash2 } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { eventsApi } from '@/api/events'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import { dateKey, formatDate, formatDuration } from '@/utils/datetime'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -29,7 +30,10 @@ const open = defineModel('open', { type: Boolean, default: false })
 const toast = useToast()
 const formEl = ref(null)
 const form = reactive({ name: '', day: '', time: '', duration: DEFAULT_COMMON_DURATION, description: '' })
-const errors = ref({})
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check,
+  fields: { day: ['day', 'time'] },
+})
 const formError = ref('')
 const saving = ref(false)
 
@@ -43,7 +47,6 @@ watch(
   open,
   (value) => {
     if (!value) return
-    errors.value = {}
     formError.value = ''
     const item = props.item
     if (item) {
@@ -64,6 +67,7 @@ watch(
         description: '',
       })
     }
+    resetErrors()
   },
   { immediate: true },
 )
@@ -82,14 +86,13 @@ const durationHint = computed(() => {
   return `${formatDuration(durationNumber.value)}${end}`
 })
 
-function validate() {
+function check() {
   const result = {}
   if (!form.name.trim()) result.name = 'Укажите название события'
   if (!form.day) result.day = 'Выберите день'
   if (timeMinutes.value === null) result.time = 'Укажите время начала'
   if (!durationNumber.value) result.duration = 'Укажите длительность в минутах'
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 function applyError(err) {
@@ -146,7 +149,7 @@ async function submit() {
 
 <template>
   <AppDialog v-model:open="open" :title="isEdit ? 'Общее событие' : 'Новое общее событие'" size="md" :dismissible="!saving">
-    <form :id="`common-form-${event.id}`" ref="formEl" class="common-form" novalidate @submit.prevent="submit">
+    <form :id="`common-form-${event.id}`" ref="formEl" class="common-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
       <FormField label="Название" :error="errors.name" hint="Например: открытие, обед, закрытие" required>

@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ExternalLink, Trash2 } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { eventsApi } from '@/api/events'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatDuration, dateKey } from '@/utils/datetime'
 import { formatRange } from '@/utils/format'
@@ -52,8 +53,13 @@ const form = reactive({
   roomIds: [],
   maxPlayers: '',
   registrationOpen: true,
+  asMaster: false,
 })
-const errors = ref({})
+// Ошибка сервера по дате приходит в поле «День», но относится и ко времени начала.
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check,
+  fields: { day: ['day', 'time'], rooms: 'roomIds' },
+})
 const formError = ref('')
 const saving = ref(false)
 
@@ -76,7 +82,6 @@ watch(
   open,
   (value) => {
     if (!value) return
-    errors.value = {}
     formError.value = ''
     const run = props.run
     if (run) {
@@ -99,18 +104,12 @@ watch(
         roomIds: preset.roomId && preset.roomId !== NO_ROOM ? [preset.roomId] : [],
         maxPlayers: '',
         registrationOpen: true,
+        asMaster: false,
       })
     }
+    resetErrors()
   },
   { immediate: true },
-)
-
-// Выбор игры снимает ошибку «Выберите игру», не дожидаясь повторной отправки.
-watch(
-  () => form.game,
-  (game) => {
-    if (game && errors.value.game) errors.value = { ...errors.value, game: '' }
-  },
 )
 
 const timeMinutes = computed(() => {
@@ -146,7 +145,7 @@ const conflicts = computed(() => {
   return findConflicts([...others, draft]).get(-1) ?? []
 })
 
-function validate() {
+function check() {
   const result = {}
   if (!form.game) result.game = 'Выберите игру'
   if (!form.day) result.day = 'Выберите день'
@@ -156,8 +155,7 @@ function validate() {
     const limit = Number(form.maxPlayers)
     if (!Number.isInteger(limit) || limit < 1) result.maxPlayers = 'Укажите целое число не меньше 1'
   }
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 function payload() {
@@ -168,6 +166,7 @@ function payload() {
     roomIds: form.roomIds,
     maxPlayers: form.maxPlayers === '' || form.maxPlayers === null ? null : Number(form.maxPlayers),
     registrationOpen: form.registrationOpen,
+    asMaster: form.asMaster,
   }
 }
 
@@ -222,7 +221,7 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
 
 <template>
   <AppDialog v-model:open="open" :title="isEdit ? 'Прогон в расписании' : 'Новый прогон'" size="md" :dismissible="!saving">
-    <form :id="`run-form-${event.id}`" ref="formEl" class="run-form" novalidate @submit.prevent="submit">
+    <form :id="`run-form-${event.id}`" ref="formEl" class="run-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
       <FormField label="Игра" :error="errors.game" required>
@@ -277,9 +276,13 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
           <ExternalLink :size="14" aria-hidden="true" />
         </RouterLink>
       </p>
-      <p v-else class="run-form__note">
-        Вы станете мастером прогона. Назначить других мастеров можно на странице прогона после сохранения.
-      </p>
+      <div v-else>
+        <AppCheckbox v-model="form.asMaster">Я веду этот прогон</AppCheckbox>
+        <p class="run-form__note run-form__note--below">
+          Отметьте, если сами будете мастером. Других мастеров можно назначить на странице прогона после сохранения;
+          пока мастеров нет, прогоном управляют организаторы.
+        </p>
+      </div>
     </form>
 
     <template #footer>
@@ -333,6 +336,9 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
 .run-form__note {
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+.run-form__note--below {
+  margin-top: var(--space-1);
 }
 .run-form__link {
   display: inline-flex;

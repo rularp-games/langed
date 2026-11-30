@@ -156,8 +156,10 @@ export const eventsApi = {
   // --- Расписание ---
 
   /** Обязательны gameId, date; необязательны duration, roomIds, maxPlayers, registrationOpen. @returns прогон (вид расписания) */
+  /** asMaster — организатор сам становится мастером прогона; без него прогон создаётся без мастеров. */
   async addRun(id, data) {
-    return normalizeRun(await api.post(`${base(id)}/add_run/`, scheduleRunPayload(data)))
+    const payload = { ...scheduleRunPayload(data), as_master: Boolean(data.asMaster) }
+    return normalizeRun(await api.post(`${base(id)}/add_run/`, payload))
   },
 
   async updateRun(id, runId, data) {
