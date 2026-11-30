@@ -8,6 +8,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
 import { formatDateRange } from '@/utils/datetime'
 import { plural } from '@/utils/format'
 import EventForm from '@/components/event/EventForm.vue'
@@ -16,6 +17,7 @@ import CommonEventDialog from '@/components/schedule/CommonEventDialog.vue'
 import RunFormDialog from '@/components/schedule/RunFormDialog.vue'
 import ScheduleView from '@/components/schedule/ScheduleView.vue'
 import { findConflicts } from '@/components/schedule/schedule'
+import RoomDialog from '@/components/venue/RoomDialog.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
@@ -32,6 +34,7 @@ const props = defineProps({
 })
 
 const router = useRouter()
+const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 const { event, error, reload, myRuns, userId } = useEventSchedule(() => props.id)
@@ -51,6 +54,16 @@ const { data: allRooms } = useAsyncData(
   { watch: needsAllRooms, reloadOnAuthChange: false },
 )
 const rooms = computed(() => (event.value.venueRooms.length ? event.value.venueRooms : (allRooms.value ?? [])))
+
+// --- Помещения площадки ---
+// Права те же, что на странице площадки (RoomViewSet): добавлять помещения может любой вошедший.
+const canEditVenue = computed(() => auth.isAuthenticated)
+const roomOpen = ref(false)
+
+async function onRoomSaved(room) {
+  toast.success(`Помещение «${room.name}» добавлено`)
+  await reload()
+}
 
 const conflictCount = computed(() => findConflicts(event.value.runs).size)
 
@@ -212,6 +225,10 @@ async function removeEvent() {
             <Plus :size="16" aria-hidden="true" />
             Общее событие
           </AppButton>
+          <AppButton v-if="event.venue && canEditVenue" @click="roomOpen = true">
+            <Plus :size="16" aria-hidden="true" />
+            Помещение
+          </AppButton>
         </div>
 
         <AppAlert v-if="!event.venue" tone="info">
@@ -219,9 +236,15 @@ async function removeEvent() {
           свойствах проведения — столбцами сетки станут её помещения.
         </AppAlert>
         <AppAlert v-else-if="!event.venueRooms.length" tone="info">
-          У площадки «{{ event.venue.name }}» нет помещений. Добавьте их на
-          <RouterLink :to="{ name: 'venue', params: { id: event.venue.id } }">странице площадки</RouterLink>, чтобы
-          разнести прогоны по столбцам.
+          У площадки «{{ event.venue.name }}» нет помещений.
+          <template v-if="canEditVenue">
+            Добавьте их кнопкой «Помещение», чтобы разнести прогоны по столбцам.
+          </template>
+          <template v-else>
+            Добавить их можно на
+            <RouterLink :to="{ name: 'venue', params: { id: event.venue.id } }">странице площадки</RouterLink>, чтобы
+            разнести прогоны по столбцам.
+          </template>
         </AppAlert>
 
         <p v-if="conflictCount" class="editor__conflicts" role="status">
@@ -233,6 +256,10 @@ async function removeEvent() {
         <p class="editor__hint">
           Прогон или событие открывается нажатием. В сетке нажатие на свободное место добавляет прогон в это помещение
           и время.
+          <template v-if="event.venue && !canEditVenue && event.venueRooms.length">
+            Помещения площадки меняются на
+            <RouterLink :to="{ name: 'venue', params: { id: event.venue.id } }">её странице</RouterLink>.
+          </template>
         </p>
 
         <ScheduleView
@@ -268,6 +295,7 @@ async function removeEvent() {
         @remove="removeCommon"
       />
       <EventForm v-model:open="propsOpen" :event="event" @saved="reload" />
+      <RoomDialog v-if="event.venue" v-model:open="roomOpen" :venue-id="event.venue.id" @saved="onRoomSaved" />
     </template>
   </div>
 </template>

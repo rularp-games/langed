@@ -247,10 +247,11 @@ async function removeRun() {
             <h2 id="run-masters" class="run__aside-title">
               {{ run.masters.length === 1 ? 'Мастер' : 'Мастера' }}
             </h2>
+            <!-- Прогон конвента может остаться без мастеров: им управляют организаторы. -->
             <PeopleEditor
               :people="run.masters"
               :editable="run.canEdit"
-              :min="1"
+              :min="run.eventId ? 0 : 1"
               :add="addMaster"
               :remove="removeMaster"
               add-label="Добавить мастера"

@@ -53,6 +53,7 @@ const form = reactive({
   roomIds: [],
   maxPlayers: '',
   registrationOpen: true,
+  asMaster: false,
 })
 // Ошибка сервера по дате приходит в поле «День», но относится и ко времени начала.
 const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
@@ -103,6 +104,7 @@ watch(
         roomIds: preset.roomId && preset.roomId !== NO_ROOM ? [preset.roomId] : [],
         maxPlayers: '',
         registrationOpen: true,
+        asMaster: false,
       })
     }
     resetErrors()
@@ -164,6 +166,7 @@ function payload() {
     roomIds: form.roomIds,
     maxPlayers: form.maxPlayers === '' || form.maxPlayers === null ? null : Number(form.maxPlayers),
     registrationOpen: form.registrationOpen,
+    asMaster: form.asMaster,
   }
 }
 
@@ -273,9 +276,13 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
           <ExternalLink :size="14" aria-hidden="true" />
         </RouterLink>
       </p>
-      <p v-else class="run-form__note">
-        Вы станете мастером прогона. Назначить других мастеров можно на странице прогона после сохранения.
-      </p>
+      <div v-else>
+        <AppCheckbox v-model="form.asMaster">Я веду этот прогон</AppCheckbox>
+        <p class="run-form__note run-form__note--below">
+          Отметьте, если сами будете мастером. Других мастеров можно назначить на странице прогона после сохранения;
+          пока мастеров нет, прогоном управляют организаторы.
+        </p>
+      </div>
     </form>
 
     <template #footer>
@@ -329,6 +336,9 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
 .run-form__note {
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+.run-form__note--below {
+  margin-top: var(--space-1);
 }
 .run-form__link {
   display: inline-flex;

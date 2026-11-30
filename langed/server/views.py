@@ -62,7 +62,7 @@ from .serializers import (
     EXCERPT_SOURCE_LENGTH, can_manage_event, can_manage_run_registrations
 )
 from .oidc import SESSION_PASSWORD_LOGIN
-from .filters import bool_param, choice_param, choices_list_param, count_subquery, int_param
+from .filters import TRUE_VALUES, bool_param, choice_param, choices_list_param, count_subquery, int_param
 from .pagination import StandardPagination
 
 TIME_CHOICES = ('upcoming', 'past', 'all')
@@ -570,7 +570,9 @@ class RunViewSet(viewsets.ModelViewSet):
         if user not in run.masters.all():
             return Response({'error': 'Пользователь не является мастером'}, status=status.HTTP_400_BAD_REQUEST)
         
-        if run.masters.count() == 1:
+        # Прогон конвента может остаться без мастеров: им управляют организаторы проведения.
+        # У отдельного прогона последний мастер — единственный, кто может его редактировать.
+        if run.masters.count() == 1 and run.convention_event_id is None:
             return Response({'error': 'Нельзя удалить последнего мастера'}, status=status.HTTP_400_BAD_REQUEST)
         
         run.masters.remove(user)
@@ -1136,7 +1138,10 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     def add_run(self, request, pk=None):
-        """Добавить прогон в расписание конвента"""
+        """
+        Добавить прогон в расписание конвента. Организатор не становится мастером
+        автоматически — только если сам отметил это флагом as_master.
+        """
         event = self.get_object()
         
         # Проверяем права
@@ -1169,7 +1174,8 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
             convention_event=event,
             city=event.city
         )
-        run.masters.add(request.user)
+        if str(request.data.get('as_master', '')).lower() in TRUE_VALUES:
+            run.masters.add(request.user)
         
         return Response(
             ScheduleRunSerializer(run, context={'request': request}).data,
