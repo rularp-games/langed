@@ -68,6 +68,7 @@ from .oidc import SESSION_PASSWORD_LOGIN
 from .filters import (
     TRUE_VALUES, bool_param, choice_param, choices_list_param, count_subquery, int_param, search_filter
 )
+from .sorting import by_sort_name
 from .pagination import StandardPagination
 
 TIME_CHOICES = ('upcoming', 'past', 'all')
@@ -244,6 +245,8 @@ class GameViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(creators=self.request.user)
 
         ordering = choice_param(self.request, 'ordering', self.ORDERING_CHOICES, '-created_at')
+        if ordering in ('name', '-name'):
+            ordering = by_sort_name(descending=ordering.startswith('-'))
         return queryset.order_by(ordering, 'id')
 
     def get_permissions(self):
@@ -793,7 +796,7 @@ class VenueViewSet(viewsets.ModelViewSet):
         if city_id is not None:
             queryset = queryset.filter(city_id=city_id)
 
-        return queryset.order_by('name', 'id')
+        return queryset.order_by(by_sort_name(), 'id')
 
 
 class RoomViewSet(viewsets.ModelViewSet):
@@ -891,7 +894,7 @@ class ConventionViewSet(viewsets.ModelViewSet):
             F('_next_event_start').asc(nulls_last=True),
             F('_last_event_end').desc(nulls_last=True),
             F('_last_event_start').desc(nulls_last=True),
-            'name', 'id',
+            by_sort_name(), 'id',
         )
 
     def get_permissions(self):
