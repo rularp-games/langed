@@ -1,5 +1,6 @@
 <script setup>
 import { nextTick, reactive, ref, watch } from 'vue'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -15,7 +16,11 @@ const auth = useAuthStore()
 const toast = useToast()
 const formEl = ref(null)
 const form = reactive({ firstName: '', lastName: '' })
-const errors = ref({})
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check: () => ({ firstName: form.firstName.trim() || form.lastName.trim() ? '' : 'Укажите имя или фамилию' }),
+  // «Имя или фамилия»: ошибка у имени снимается и при вводе фамилии.
+  fields: { firstName: ['firstName', 'lastName'] },
+})
 const formError = ref('')
 const saving = ref(false)
 
@@ -23,23 +28,21 @@ watch(open, (value) => {
   if (!value) return
   form.firstName = auth.user?.first_name ?? ''
   form.lastName = auth.user?.last_name ?? ''
-  errors.value = {}
+  resetErrors()
   formError.value = ''
   saving.value = false
 })
 
 async function submit() {
   if (saving.value) return
-  errors.value = {}
   formError.value = ''
-  const firstName = form.firstName.trim()
-  const lastName = form.lastName.trim()
-  if (!firstName && !lastName) {
-    errors.value = { firstName: 'Укажите имя или фамилию' }
+  if (!validate()) {
     await nextTick()
     formEl.value?.querySelector('[aria-invalid="true"]')?.focus()
     return
   }
+  const firstName = form.firstName.trim()
+  const lastName = form.lastName.trim()
   saving.value = true
   try {
     await auth.updateProfile({ firstName, lastName })
@@ -58,7 +61,7 @@ async function submit() {
 
 <template>
   <AppDialog v-model:open="open" title="Изменить имя" :dismissible="!saving">
-    <form id="profile-name-form" ref="formEl" class="profile-form" novalidate @submit.prevent="submit">
+    <form id="profile-name-form" ref="formEl" class="profile-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
       <FormField label="Имя" :error="errors.firstName">
         <AppInput v-model="form.firstName" name="first_name" autocomplete="given-name" maxlength="150" autofocus />

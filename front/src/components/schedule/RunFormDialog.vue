@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ExternalLink, Trash2 } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { eventsApi } from '@/api/events'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatDuration, dateKey } from '@/utils/datetime'
 import { formatRange } from '@/utils/format'
@@ -53,7 +54,11 @@ const form = reactive({
   maxPlayers: '',
   registrationOpen: true,
 })
-const errors = ref({})
+// Ошибка сервера по дате приходит в поле «День», но относится и ко времени начала.
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check,
+  fields: { day: ['day', 'time'], rooms: 'roomIds' },
+})
 const formError = ref('')
 const saving = ref(false)
 
@@ -76,7 +81,6 @@ watch(
   open,
   (value) => {
     if (!value) return
-    errors.value = {}
     formError.value = ''
     const run = props.run
     if (run) {
@@ -101,16 +105,9 @@ watch(
         registrationOpen: true,
       })
     }
+    resetErrors()
   },
   { immediate: true },
-)
-
-// Выбор игры снимает ошибку «Выберите игру», не дожидаясь повторной отправки.
-watch(
-  () => form.game,
-  (game) => {
-    if (game && errors.value.game) errors.value = { ...errors.value, game: '' }
-  },
 )
 
 const timeMinutes = computed(() => {
@@ -146,7 +143,7 @@ const conflicts = computed(() => {
   return findConflicts([...others, draft]).get(-1) ?? []
 })
 
-function validate() {
+function check() {
   const result = {}
   if (!form.game) result.game = 'Выберите игру'
   if (!form.day) result.day = 'Выберите день'
@@ -156,8 +153,7 @@ function validate() {
     const limit = Number(form.maxPlayers)
     if (!Number.isInteger(limit) || limit < 1) result.maxPlayers = 'Укажите целое число не меньше 1'
   }
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 function payload() {
@@ -222,7 +218,7 @@ const roomLabel = (room) => (room.venueName ? `${room.name} — ${room.venueName
 
 <template>
   <AppDialog v-model:open="open" :title="isEdit ? 'Прогон в расписании' : 'Новый прогон'" size="md" :dismissible="!saving">
-    <form :id="`run-form-${event.id}`" ref="formEl" class="run-form" novalidate @submit.prevent="submit">
+    <form :id="`run-form-${event.id}`" ref="formEl" class="run-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
       <FormField label="Игра" :error="errors.game" required>

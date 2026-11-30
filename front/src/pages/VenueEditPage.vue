@@ -5,6 +5,7 @@ import { Plus } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { venuesApi } from '@/api/venues'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
 import CitySelect from '@/components/CitySelect.vue'
@@ -40,7 +41,7 @@ const back = computed(() =>
 usePageTitle(() => (venue.value ? `${venue.value.name} — редактирование` : ''))
 
 const form = reactive({ name: '', cityId: '', address: '', description: '', capacity: '' })
-const errors = ref({})
+const { errors, validate, recheck } = useFormErrors(form, { check })
 const formError = ref('')
 const saving = ref(false)
 const formEl = ref(null)
@@ -65,7 +66,7 @@ function onCityCreated(city) {
   toast.success(`Город «${city.name}» добавлен`)
 }
 
-function validate() {
+function check() {
   const result = {}
   if (!form.name.trim()) result.name = 'Укажите название площадки'
   if (!form.cityId) result.cityId = 'Выберите город'
@@ -73,8 +74,7 @@ function validate() {
     const capacity = Number(form.capacity)
     if (!Number.isInteger(capacity) || capacity < 1) result.capacity = 'Укажите целое число больше нуля или оставьте поле пустым'
   }
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 function applyError(err) {
@@ -152,7 +152,7 @@ async function submit() {
     <template v-else>
       <PageHeader :title="isEdit ? 'Редактирование площадки' : 'Новая площадка'" :back="back" />
 
-      <form ref="formEl" class="venue-form" novalidate @submit.prevent="submit">
+      <form ref="formEl" class="venue-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
         <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
         <FormField label="Название" :error="errors.name" required>

@@ -4,6 +4,7 @@ import { Pencil, Plus, Trash2 } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { LINK_TYPES, conventionsApi } from '@/api/conventions'
 import { useConfirm } from '@/composables/useConfirm'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -26,7 +27,9 @@ const confirm = useConfirm()
 /** null — форма закрыта; 'new' — добавление; число — id изменяемой ссылки. */
 const editing = ref(null)
 const form = reactive({ type: 'website', url: '', title: '' })
-const errors = ref({})
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check: () => ({ url: normalizeUrl(form.url) ? '' : 'Укажите адрес ссылки' }),
+})
 const formError = ref('')
 const saving = ref(false)
 const removingId = ref(null)
@@ -34,7 +37,7 @@ const removingId = ref(null)
 function openForm(link = null) {
   editing.value = link ? link.id : 'new'
   Object.assign(form, { type: link?.type ?? 'website', url: link?.url ?? '', title: link?.title ?? '' })
-  errors.value = {}
+  resetErrors()
   formError.value = ''
 }
 
@@ -47,12 +50,8 @@ function normalizeUrl(value) {
 async function save() {
   if (saving.value) return
   formError.value = ''
+  if (!validate()) return
   const url = normalizeUrl(form.url)
-  if (!url) {
-    errors.value = { url: 'Укажите адрес ссылки' }
-    return
-  }
-  errors.value = {}
   const data = { conventionId: props.conventionId, url, type: form.type, title: form.title.trim() }
   saving.value = true
   try {
@@ -120,7 +119,7 @@ async function remove(link) {
     </ul>
     <p v-else-if="editing === null" class="links-editor__empty">Ссылок пока нет.</p>
 
-    <form v-if="editing !== null" class="links-editor__form" novalidate @submit.prevent="save">
+    <form v-if="editing !== null" class="links-editor__form" novalidate @submit.prevent="save" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
       <div class="links-editor__row">
         <FormField label="Тип" :error="errors.type">

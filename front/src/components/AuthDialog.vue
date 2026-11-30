@@ -5,6 +5,7 @@ import { Eye, EyeOff } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { authApi, socialLoginUrl } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useToast } from '@/composables/useToast'
 import AppAlert from './ui/AppAlert.vue'
 import AppButton from './ui/AppButton.vue'
@@ -24,7 +25,12 @@ const toast = useToast()
 /** login | register | reset | reset-sent */
 const mode = ref('login')
 const form = reactive({ email: '', password: '', firstName: '', lastName: '' })
-const fieldErrors = ref({})
+const {
+  errors: fieldErrors,
+  validate,
+  recheck,
+  reset: resetFieldErrors,
+} = useFormErrors(form, { check })
 const formError = ref('')
 const emailTaken = ref(false)
 const submitting = ref(false)
@@ -40,7 +46,7 @@ const titles = {
 const providers = computed(() => auth.providers ?? [])
 
 function clearErrors() {
-  fieldErrors.value = {}
+  resetFieldErrors()
   formError.value = ''
   emailTaken.value = false
 }
@@ -67,7 +73,7 @@ watch(
   },
 )
 
-function validate() {
+function check() {
   const errors = {}
   const email = form.email.trim()
   if (!email) errors.email = 'Укажите почту'
@@ -77,8 +83,7 @@ function validate() {
     if (!form.firstName.trim()) errors.firstName = 'Укажите имя'
     if (!form.lastName.trim()) errors.lastName = 'Укажите фамилию'
   }
-  fieldErrors.value = errors
-  return Object.keys(errors).length === 0
+  return errors
 }
 
 function applyError(error) {
@@ -181,7 +186,7 @@ function onOpenChange(value) {
           Укажите почту, с которой регистрировались, — пришлём ссылку для смены пароля.
         </p>
 
-        <form class="auth__form" novalidate @submit.prevent="submit">
+        <form class="auth__form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
           <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
           <div v-if="mode === 'register'" class="auth__names">

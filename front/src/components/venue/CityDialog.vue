@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, ref, watch } from 'vue'
 import { citiesApi } from '@/api/cities'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { useCitiesStore } from '@/stores/cities'
 import { DEFAULT_TIMEZONE, TIMEZONES } from '@/utils/timezones'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -23,7 +24,7 @@ const open = defineModel('open', { type: Boolean, default: false })
 
 const cities = useCitiesStore()
 const form = reactive({ name: '', timezone: DEFAULT_TIMEZONE })
-const errors = ref({})
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, { check })
 const formError = ref('')
 const saving = ref(false)
 
@@ -31,25 +32,26 @@ watch(open, (value) => {
   if (!value) return
   form.name = props.city?.name ?? ''
   form.timezone = props.city?.timezone ?? DEFAULT_TIMEZONE
-  errors.value = {}
+  resetErrors()
   formError.value = ''
   saving.value = false
 })
 
-async function submit() {
-  if (saving.value) return
-  errors.value = {}
-  formError.value = ''
+function check() {
   const name = form.name.trim()
-  if (!name) {
-    errors.value = { name: 'Укажите название города' }
-    return
-  }
+  if (!name) return { name: 'Укажите название города' }
   const lower = name.toLocaleLowerCase('ru')
   if (cities.items.some((city) => city.id !== props.city?.id && city.name.toLocaleLowerCase('ru') === lower)) {
-    errors.value = { name: props.city ? 'Город с таким названием уже есть' : 'Такой город уже есть в списке — выберите его' }
-    return
+    return { name: props.city ? 'Город с таким названием уже есть' : 'Такой город уже есть в списке — выберите его' }
   }
+  return {}
+}
+
+async function submit() {
+  if (saving.value) return
+  formError.value = ''
+  if (!validate()) return
+  const name = form.name.trim()
   saving.value = true
   try {
     if (props.city) {
@@ -75,7 +77,7 @@ async function submit() {
 
 <template>
   <AppDialog v-model:open="open" :title="city ? 'Изменить город' : 'Новый город'" :dismissible="!saving">
-    <form id="city-form" class="city-form" novalidate @submit.prevent="submit">
+    <form id="city-form" class="city-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
       <FormField label="Название" :error="errors.name" required>
         <AppInput v-model="form.name" maxlength="255" autocomplete="off" autofocus />

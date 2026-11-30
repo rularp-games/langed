@@ -5,6 +5,7 @@ import { Lock } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { conventionsApi } from '@/api/conventions'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
 import ConventionLinksEditor from '@/components/convention/ConventionLinksEditor.vue'
@@ -41,7 +42,7 @@ usePageTitle(() => (convention.value ? `${convention.value.name} — редак�
 
 const form = reactive({ name: '', description: '' })
 const links = ref([])
-const errors = ref({})
+const { errors, validate, recheck } = useFormErrors(form, { check })
 const formError = ref('')
 const saving = ref(false)
 const formEl = ref(null)
@@ -60,12 +61,11 @@ watch(
   { immediate: true },
 )
 
-function validate() {
+function check() {
   const result = {}
   if (!form.name.trim()) result.name = 'Укажите название конвента'
   else if (form.name.trim().length > 255) result.name = 'Название длиннее 255 символов'
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 async function focusFirstError() {
@@ -137,7 +137,7 @@ async function submit() {
     <template v-else>
       <PageHeader :title="isEdit ? 'Редактирование конвента' : 'Новый конвент'" :back="back" />
 
-      <form ref="formEl" class="convention-form" novalidate @submit.prevent="submit">
+      <form ref="formEl" class="convention-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
         <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
         <FormField label="Название" :error="errors.name" required>

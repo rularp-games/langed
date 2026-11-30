@@ -6,6 +6,7 @@ import { gamesApi } from '@/api/games'
 import { runsApi } from '@/api/runs'
 import { venuesApi } from '@/api/venues'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
 import { useCitiesStore } from '@/stores/cities'
@@ -80,7 +81,10 @@ const form = reactive({
   maxPlayers: '',
   registrationOpen: true,
 })
-const errors = ref({})
+const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
+  check,
+  fields: { city: 'cityId', rooms: ['roomIds', 'venueId'] },
+})
 const formError = ref('')
 const saving = ref(false)
 const formEl = ref(null)
@@ -100,7 +104,7 @@ watch(
       maxPlayers: source?.maxPlayers ?? '',
       registrationOpen: source ? source.registrationOpen : true,
     })
-    errors.value = {}
+    resetErrors()
     formError.value = ''
     citiesStore.load().catch(() => {})
   },
@@ -173,7 +177,7 @@ const back = computed(() => {
   return { to: { name: 'afisha' }, label: 'Афиша' }
 })
 
-function validate() {
+function check() {
   const result = {}
   if (!form.game) result.game = 'Выберите игру'
   if (!form.cityId) result.city = 'Выберите город'
@@ -191,8 +195,7 @@ function validate() {
   if (venue.value?.rooms.length && !form.roomIds.length && !venueLocked.value) {
     result.rooms = 'Отметьте хотя бы одно помещение или уберите площадку'
   }
-  errors.value = result
-  return Object.keys(result).length === 0
+  return result
 }
 
 async function focusFirstError() {
@@ -266,7 +269,7 @@ async function submit() {
     <template v-else>
       <PageHeader :title="isEdit ? 'Редактирование прогона' : 'Новый прогон'" :back="back" />
 
-      <form ref="formEl" class="run-form" novalidate @submit.prevent="submit">
+      <form ref="formEl" class="run-form" novalidate @submit.prevent="submit" @focusout="recheck" @change="recheck">
         <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
         <AppAlert v-if="initial.eventDenied" tone="warning">
           Добавлять прогоны в расписание конвента могут только его организаторы. Этот прогон будет создан
