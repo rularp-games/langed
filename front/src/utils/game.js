@@ -1,4 +1,4 @@
-import { plural } from './format.js'
+import { formatRange, plural } from './format.js'
 
 /**
  * Типы игры (как в модели Game.kind): value — код в API, label — короткое название для бейджей
@@ -32,6 +32,18 @@ export function catalogCountLabel(count, kind, totalAll = null) {
   const { label, counted } = gameKind(kind)
   const text = `${count} ${counted ? plural(count, counted) : label}`
   return totalAll === null || totalAll === undefined ? text : `${text} из ${totalAll}`
+}
+
+/**
+ * Число игроков с подписью: «8–12 игроков», «2–4 игрока», «6 игроков», «от 5 игроков», «до 1 игрока»
+ * либо null, если не указано. Склонение — по последнему числу; после «от»/«до» — родительный падеж.
+ */
+export function playersLabel(min, max) {
+  const range = formatRange(min, max)
+  if (!range) return null
+  const last = Number(range.match(/(\d+)$/)[1])
+  const forms = /^(от|до) /.test(range) ? ['игрока', 'игроков', 'игроков'] : ['игрок', 'игрока', 'игроков']
+  return `${range} ${plural(last, forms)}`
 }
 
 /** Возрастные рейтинги игры (как в модели Game.age_rating); '' — не указан. */

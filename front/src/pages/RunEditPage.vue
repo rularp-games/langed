@@ -371,7 +371,7 @@ async function submit() {
           <AppInput v-model="form.maxPlayers" type="number" inputmode="numeric" min="1" />
         </FormField>
 
-        <AppCheckbox v-model="form.registrationOpen">Регистрация открыта</AppCheckbox>
+        <AppCheckbox v-model="form.registrationOpen">Запись открыта</AppCheckbox>
 
         <div class="run-form__actions">
           <AppButton type="submit" variant="primary" :loading="saving">

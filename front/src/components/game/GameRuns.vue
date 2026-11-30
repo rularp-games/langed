@@ -11,7 +11,7 @@ import AppPagination from '@/components/ui/AppPagination.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 
-/** Блок «Прогоны» на странице игры: предстоящие, раскрываемые прошедшие и кнопка «Назначить прогон». */
+/** Блок «Прогоны» на странице игры: предстоящие, раскрываемые прошедшие и кнопка «Добавить прогон». */
 const props = defineProps({
   gameId: { type: [Number, String], required: true },
 })
@@ -57,9 +57,9 @@ watch(
   },
 )
 
-function scheduleRun() {
+function addRun() {
   requireAuth(() => router.push({ name: 'run-new', query: { game: props.gameId } }), {
-    reason: 'Войдите, чтобы назначить прогон игры.',
+    reason: 'Войдите, чтобы добавить прогон игры.',
   })
 }
 </script>
@@ -68,9 +68,9 @@ function scheduleRun() {
   <section class="game-runs" aria-labelledby="game-runs-title">
     <div class="game-runs__head">
       <h2 id="game-runs-title">Прогоны</h2>
-      <AppButton size="sm" @click="scheduleRun">
+      <AppButton size="sm" @click="addRun">
         <CalendarPlus :size="16" aria-hidden="true" />
-        Назначить прогон
+        Добавить прогон
       </AppButton>
     </div>
 

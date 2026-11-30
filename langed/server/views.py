@@ -645,7 +645,7 @@ class RunViewSet(viewsets.ModelViewSet):
         # Проверяем, открыта ли регистрация
         if not run.registration_open:
             return Response(
-                {'error': 'Регистрация на этот прогон закрыта', 'code': 'registration_closed'},
+                {'error': 'Запись на этот прогон закрыта', 'code': 'registration_closed'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
@@ -672,7 +672,7 @@ class RunViewSet(viewsets.ModelViewSet):
             ).exists()
             if not has_confirmed_registration:
                 return Response(
-                    {'error': 'Для регистрации на игры конвента необходимо быть подтверждённым участником конвента', 'code': 'event_registration_required'},
+                    {'error': 'Записаться на игры конвента могут только подтверждённые участники конвента', 'code': 'event_registration_required'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
         
@@ -723,7 +723,7 @@ class RunViewSet(viewsets.ModelViewSet):
         delete_run_registration(registration)
 
         return Response({
-            'message': 'Регистрация отменена',
+            'message': 'Запись отменена',
             'run': RunSerializer(run, context={'request': request}).data
         })
     
@@ -733,7 +733,7 @@ class RunViewSet(viewsets.ModelViewSet):
         run = self.get_object()
         if not can_manage_run_registrations(request.user, run):
             return Response(
-                {'error': 'Только мастер прогона или организатор конвента может просматривать регистрации'},
+                {'error': 'Только мастер прогона или организатор конвента может просматривать заявки'},
                 status=status.HTTP_403_FORBIDDEN
             )
         registrations = run.registrations.select_related('user').all()
@@ -758,7 +758,7 @@ class RunViewSet(viewsets.ModelViewSet):
         
         if not can_manage:
             return Response(
-                {'error': 'Только мастер прогона или организатор конвента может изменять регистрации'},
+                {'error': 'Только мастер прогона или организатор конвента может изменять заявки'},
                 status=status.HTTP_403_FORBIDDEN
             )
         

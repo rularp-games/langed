@@ -1,7 +1,7 @@
 // Тесты подписей каталога игр: npm test (node:test, без сборки).
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { catalogCountLabel, compositionLine } from './game.js'
+import { catalogCountLabel, compositionLine, playersLabel } from './game.js'
 
 describe('catalogCountLabel', () => {
   it('без фильтра по типу — число игр', () => {
@@ -41,5 +41,17 @@ describe('compositionLine', () => {
 
   it('ничего не указано — null', () => {
     assert.equal(compositionLine({ technicians: 0 }), null)
+  })
+})
+
+describe('playersLabel', () => {
+  it('число игроков со склонением', () => {
+    assert.equal(playersLabel(8, 12), '8–12 игроков')
+    assert.equal(playersLabel(2, 4), '2–4 игрока')
+    assert.equal(playersLabel(6, 6), '6 игроков')
+    assert.equal(playersLabel(1, 1), '1 игрок')
+    assert.equal(playersLabel(5, null), 'от 5 игроков')
+    assert.equal(playersLabel(null, 21), 'до 21 игрока')
+    assert.equal(playersLabel(null, null), null)
   })
 })

@@ -616,7 +616,7 @@ class Registration(models.Model):
                 ).exists()
                 if not has_confirmed_registration:
                     raise ValidationError(
-                        'Для регистрации на игры конвента необходимо быть подтверждённым участником конвента'
+                        'Записаться на игры конвента могут только подтверждённые участники конвента'
                     )
 
 
