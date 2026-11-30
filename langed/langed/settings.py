@@ -124,6 +124,13 @@ STATIC_URL = 'static/'
 
 STATIC_ROOT = BASE_DIR / 'static'
 
+# Собранный index.html SPA, который Django отдаёт на страницы приложения (server/pages.py):
+# frontend/ — сборка VUE_BUILD_MODE=standalone в образе (её же раздаёт nginx), static/vue/ — локальная сборка
+SPA_INDEX_FILES = [
+    BASE_DIR / 'frontend' / 'index.html',
+    BASE_DIR / 'static' / 'vue' / 'index.html',
+]
+
 # Media files (uploads)
 MEDIA_URL = 'media/'
 

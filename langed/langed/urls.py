@@ -18,27 +18,9 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
-from django.http import HttpResponse
-from django.views.decorators.cache import never_cache
-import os
 
 from server.media import serve_media
-
-
-@never_cache
-def vue_app(request):
-    """Отдаёт Vue.js SPA index.html"""
-    index_path = os.path.join(settings.BASE_DIR, 'static', 'vue', 'index.html')
-    try:
-        with open(index_path, 'r', encoding='utf-8') as f:
-            return HttpResponse(f.read(), content_type='text/html')
-    except FileNotFoundError:
-        return HttpResponse(
-            '<h1>Vue.js не собран</h1>'
-            '<p>Выполните: <code>cd front && npm run build</code></p>',
-            content_type='text/html',
-            status=503
-        )
+from server.pages import spa_page
 
 
 urlpatterns = [
@@ -51,9 +33,10 @@ urlpatterns = [
     path('media/<path:path>', serve_media, name='media'),
 ]
 
-# Catch-all для Vue Router — добавляется последним
+# Catch-all для Vue Router — добавляется последним. Заголовок, описание и Open Graph страницы,
+# 404 для несуществующих объектов и адресов — в server/pages.py
 urlpatterns += [
-    re_path(r'^(?!(admin|api|static|media|oidc|mcp)/).*$', vue_app, name='vue_app'),
+    re_path(r'^(?!(?:admin|api|static|media|oidc|mcp)/).*$', spa_page, name='vue_app'),
 ]
 
 # Для dev-режима: отдача статики Django
