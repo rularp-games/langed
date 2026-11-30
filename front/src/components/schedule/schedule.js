@@ -225,6 +225,8 @@ export function buildDay(event, day, { rooms, editable = false }) {
     ),
   }))
 
+  markMultiRoom(columns)
+
   // Список: всё вперемешку по времени начала, общие события — перед прогонами того же времени.
   const items = [
     ...bands.map((band) => ({ type: 'common', key: `c${band.item.id}`, ...band })),
@@ -232,6 +234,45 @@ export function buildDay(event, day, { rooms, editable = false }) {
   ].sort((a, b) => a.start - b.start || (a.type === b.type ? 0 : a.type === 'common' ? -1 : 1))
 
   return { day, runs, commons, items, isEmpty: !all.length, start, end, hours, columns, bands }
+}
+
+/**
+ * Прогон в нескольких помещениях — это одна запись с несколькими rooms, и в сетке он попадает
+ * в каждый свой столбец. Чтобы не рисовать 3–4 одинаковые карточки, блоки размечаются:
+ *   span         — сколько соседних столбцов занимает карточка (1 — обычная);
+ *   covered      — блок перекрыт широкой карточкой из столбца левее и не рисуется;
+ *   continuation — продолжение прогона, основная карточка — в самом левом его столбце.
+ * Соседние столбцы склеиваются, только если в каждом из них прогон ни с чем не пересекается
+ * (одна дорожка), иначе каждый кусок рисуется отдельно, а все, кроме первого, — продолжения.
+ * @param {{room, blocks}[]} columns  столбцы buildDay (блоки — копии, их можно менять)
+ */
+export function markMultiRoom(columns) {
+  const parts = new Map()
+  columns.forEach((column, index) => {
+    for (const block of column.blocks) {
+      Object.assign(block, { span: 1, covered: false, continuation: false })
+      if (!parts.has(block.run.id)) parts.set(block.run.id, [])
+      parts.get(block.run.id).push({ index, block })
+    }
+  })
+  for (const list of parts.values()) {
+    // Столбцы обходятся по порядку, поэтому куски уже отсортированы по номеру столбца.
+    for (let start = 0; start < list.length; ) {
+      let end = start
+      while (end + 1 < list.length && list[end + 1].index === list[end].index + 1) end += 1
+      const segment = list.slice(start, end + 1).map((part) => part.block)
+      const later = start > 0
+      if (segment.every((block) => block.lanes === 1)) {
+        segment[0].span = segment.length
+        segment[0].continuation = later
+        for (const block of segment.slice(1)) block.covered = true
+      } else {
+        segment.forEach((block, offset) => (block.continuation = later || offset > 0))
+      }
+      start = end + 1
+    }
+  }
+  return columns
 }
 
 /** Положение блока в сетке: {top, height} в px относительно начала дня. */
@@ -264,9 +305,19 @@ export function runBadges(run, { myRuns, userId } = {}) {
   return badges
 }
 
-/** «3/10» либо '' — если лимит неизвестен. */
+/** Закончился ли прогон: начало (UTC) плюс длительность — уже в прошлом. */
+export function runEnded(run) {
+  const start = Date.parse(run.date)
+  return Number.isFinite(start) && start + runDuration(run) * 60000 < Date.now()
+}
+
+/**
+ * «3/10» либо '' — если лимит неизвестен или прогон уже закончился: у прошедших прогонов
+ * (особенно импортированных, где записи на портале не было) «0/12» читается как «никто не пришёл».
+ */
 export function runSeatsShort(run) {
-  return run.effectiveMaxPlayers ? `${run.registeredCount}/${run.effectiveMaxPlayers}` : ''
+  if (!run.effectiveMaxPlayers || runEnded(run)) return ''
+  return `${run.registeredCount}/${run.effectiveMaxPlayers}`
 }
 
 export function runMastersLabel(run) {
