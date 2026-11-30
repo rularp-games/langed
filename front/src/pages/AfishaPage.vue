@@ -24,6 +24,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 
 const PAGE_SIZE = 24
 const EVENTS_LIMIT = 4
+const RECENT_EVENTS_LIMIT = 3
 const RECENT_LIMIT = 6
 const TIME_OPTIONS = [
   { value: 'upcoming', label: 'Предстоящие' },
@@ -32,7 +33,7 @@ const TIME_OPTIONS = [
 
 const router = useRouter()
 const auth = useAuthStore()
-const { requireAuth } = useAuthDialog()
+const { open: openAuth, requireAuth } = useAuthDialog()
 
 // Состояние афиши живёт в адресной строке: /?time=past&city=1&standalone=1&page=2
 const page = useQueryParam('page', { number: true, default: 1 })
@@ -58,9 +59,15 @@ const hasFilters = computed(() => Boolean(city.value) || standalone.value)
 const { data: cities } = useAsyncData((signal) => runsApi.cities({ signal }), { reloadOnAuthChange: false })
 
 // Ближайшие конвенты — вспомогательный блок: при ошибке просто не показывается.
+// Предстоящих нет — берём последние прошедшие: их покажем, если и прогонов впереди нет.
 const { data: events } = useAsyncData(
-  (signal) =>
-    eventsApi.list({ time: 'upcoming', pageSize: EVENTS_LIMIT, city: city.value || undefined }, { signal }),
+  async (signal) => {
+    const filters = { city: city.value || undefined }
+    const upcoming = await eventsApi.list({ ...filters, time: 'upcoming', pageSize: EVENTS_LIMIT }, { signal })
+    if (upcoming.count) return { time: 'upcoming', items: upcoming.items }
+    const past = await eventsApi.list({ ...filters, time: 'past', pageSize: RECENT_EVENTS_LIMIT }, { signal })
+    return { time: 'past', items: past.items }
+  },
   { watch: [city] },
 )
 
@@ -85,6 +92,16 @@ const { data, error, loading, reload } = useAsyncData(
 watch(error, (value) => {
   if (value?.status === 404 && page.value > 1) page.value = 1
 })
+
+const showUpcomingEvents = computed(() => page.value === 1 && events.value?.time === 'upcoming' && events.value.items.length)
+// Недавние конвенты — вместо пустой первой страницы, когда впереди ни конвентов, ни прогонов.
+const showRecentEvents = computed(
+  () =>
+    events.value?.time === 'past' &&
+    events.value.items.length > 0 &&
+    data.value?.time === 'upcoming' &&
+    !data.value.count,
+)
 
 const countLabel = computed(() => {
   if (!data.value?.count) return ''
@@ -146,11 +163,32 @@ function addRun() {
           Добавить прогон
         </AppButton>
       </template>
+      <p v-if="page === 1" class="afisha-intro">
+        Langed — каталог кабинетных ролевых игр, конвентов и расписаний прогонов. Здесь собраны ближайшие
+        прогоны; описания игр — в разделе <RouterLink :to="{ name: 'games' }">Игры</RouterLink>, программы
+        фестивалей — в разделе <RouterLink :to="{ name: 'conventions' }">Конвенты</RouterLink>.
+        <template v-if="auth.ready && !auth.isAuthenticated">
+          <button type="button" class="afisha-intro__login" @click="openAuth()">Войдите</button>, чтобы
+          записываться на игры.
+        </template>
+      </p>
     </PageHeader>
 
-    <section v-if="events?.items.length && page === 1" class="afisha-events" aria-labelledby="afisha-events-title">
+    <section v-if="showUpcomingEvents" class="afisha-events" aria-labelledby="afisha-events-title">
       <div class="afisha-section-head">
         <h2 id="afisha-events-title">Ближайшие конвенты</h2>
+        <RouterLink :to="{ name: 'conventions' }">Все конвенты</RouterLink>
+      </div>
+      <ul class="afisha-events__list">
+        <li v-for="event in events.items" :key="event.id">
+          <EventCard :event="event" />
+        </li>
+      </ul>
+    </section>
+
+    <section v-else-if="showRecentEvents" class="afisha-events" aria-labelledby="afisha-recent-events-title">
+      <div class="afisha-section-head">
+        <h2 id="afisha-recent-events-title">Недавние конвенты</h2>
         <RouterLink :to="{ name: 'conventions' }">Все конвенты</RouterLink>
       </div>
       <ul class="afisha-events__list">
@@ -241,6 +279,24 @@ function addRun() {
 </template>
 
 <style scoped>
+.afisha-intro {
+  max-width: 72ch;
+  color: var(--text-muted);
+}
+.afisha-intro__login {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 550;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+.afisha-intro__login:hover {
+  color: var(--accent-hover);
+}
 .afisha-section-head {
   display: flex;
   flex-wrap: wrap;
