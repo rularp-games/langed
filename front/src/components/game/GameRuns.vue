@@ -16,6 +16,9 @@ const props = defineProps({
   gameId: { type: [Number, String], required: true },
 })
 
+/** upcoming — { next, count }: ближайший прогон (или null) и число предстоящих, после загрузки первой страницы. */
+const emit = defineEmits(['upcoming'])
+
 const PAGE_SIZE = 10
 
 const router = useRouter()
@@ -39,6 +42,11 @@ const past = useAsyncData(
       : Promise.resolve(null),
   { watch: [() => props.gameId, pastPage, showPast] },
 )
+
+// Ближайший прогон — первый на первой странице предстоящих: отдаём его странице игры.
+watch(upcoming.data, (value) => {
+  if (value && upcomingPage.value === 1) emit('upcoming', { next: value.items[0] ?? null, count: value.count })
+})
 
 watch(
   () => props.gameId,
