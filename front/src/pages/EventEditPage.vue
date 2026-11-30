@@ -8,7 +8,6 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
-import { useAuthStore } from '@/stores/auth'
 import { formatDateRange } from '@/utils/datetime'
 import { plural } from '@/utils/format'
 import EventForm from '@/components/event/EventForm.vue'
@@ -34,7 +33,6 @@ const props = defineProps({
 })
 
 const router = useRouter()
-const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 const { event, error, reload, myRuns, userId } = useEventSchedule(() => props.id)
@@ -56,8 +54,8 @@ const { data: allRooms } = useAsyncData(
 const rooms = computed(() => (event.value.venueRooms.length ? event.value.venueRooms : (allRooms.value ?? [])))
 
 // --- Помещения площадки ---
-// Права те же, что на странице площадки (RoomViewSet): добавлять помещения может любой вошедший.
-const canEditVenue = computed(() => auth.isAuthenticated)
+// Права те же, что на странице площадки: создатель площадки, организаторы проведений на ней и администраторы.
+const canEditVenue = computed(() => event.value.venueCanEdit)
 const roomOpen = ref(false)
 
 async function onRoomSaved(room) {
@@ -241,7 +239,7 @@ async function removeEvent() {
             Добавьте их кнопкой «Помещение», чтобы разнести прогоны по столбцам.
           </template>
           <template v-else>
-            Добавить их можно на
+            Добавить их могут создатель площадки и администраторы на
             <RouterLink :to="{ name: 'venue', params: { id: event.venue.id } }">странице площадки</RouterLink>, чтобы
             разнести прогоны по столбцам.
           </template>
@@ -295,7 +293,7 @@ async function removeEvent() {
         @remove="removeCommon"
       />
       <EventForm v-model:open="propsOpen" :event="event" @saved="reload" />
-      <RoomDialog v-if="event.venue" v-model:open="roomOpen" :venue-id="event.venue.id" @saved="onRoomSaved" />
+      <RoomDialog v-if="event.venue && canEditVenue" v-model:open="roomOpen" :venue-id="event.venue.id" @saved="onRoomSaved" />
     </template>
   </div>
 </template>

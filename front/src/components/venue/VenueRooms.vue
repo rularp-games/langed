@@ -4,22 +4,21 @@ import { Pencil, Plus, Trash2 } from '@lucide/vue'
 import { venuesApi } from '@/api/venues'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
-import { useAuthStore } from '@/stores/auth'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import RoomDialog from './RoomDialog.vue'
 
 /**
- * Помещения площадки: список и управление (добавить и изменить — любой вошедший,
- * удалить — только staff). Событие update:rooms — новый список после изменения.
+ * Помещения площадки: список и управление. Добавлять, менять и удалять помещения может тот,
+ * кто вправе править площадку (editable = venue.canEdit). Событие update:rooms — новый список после изменения.
  */
 const props = defineProps({
   venueId: { type: Number, required: true },
   rooms: { type: Array, required: true },
+  editable: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:rooms'])
 
-const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 
@@ -69,7 +68,7 @@ async function remove(room) {
   <section class="rooms" aria-labelledby="venue-rooms-title">
     <div class="rooms__head">
       <h2 id="venue-rooms-title">Помещения</h2>
-      <AppButton v-if="auth.isAuthenticated" size="sm" @click="openDialog()">
+      <AppButton v-if="editable" size="sm" @click="openDialog()">
         <Plus :size="16" aria-hidden="true" />
         Добавить помещение
       </AppButton>
@@ -80,12 +79,11 @@ async function remove(room) {
       <li v-for="room in rooms" :key="room.id" class="rooms__item">
         <span class="rooms__name">{{ room.name }}</span>
         <AppBadge v-if="room.blackbox" tone="info">Blackbox</AppBadge>
-        <span v-if="auth.isAuthenticated" class="rooms__actions">
+        <span v-if="editable" class="rooms__actions">
           <AppButton variant="ghost" size="sm" icon-only :aria-label="`Изменить помещение «${room.name}»`" @click="openDialog(room)">
             <Pencil :size="16" aria-hidden="true" />
           </AppButton>
           <AppButton
-            v-if="auth.user?.isStaff"
             variant="ghost"
             size="sm"
             icon-only
@@ -99,7 +97,7 @@ async function remove(room) {
       </li>
     </ul>
 
-    <RoomDialog v-if="auth.isAuthenticated" v-model:open="dialogOpen" :venue-id="venueId" :room="editing" @saved="onSaved" />
+    <RoomDialog v-if="editable" v-model:open="dialogOpen" :venue-id="venueId" :room="editing" @saved="onSaved" />
   </section>
 </template>
 

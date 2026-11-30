@@ -61,7 +61,8 @@ from .serializers import (
     VenueSerializer, RoomSerializer, RegistrationSerializer,
     ConventionScheduleSerializer, ScheduleRunSerializer,
     CommonEventSerializer, ConventionEventRegistrationSerializer,
-    EXCERPT_SOURCE_LENGTH, can_edit_game, can_manage_event, can_manage_run_registrations
+    EXCERPT_SOURCE_LENGTH, can_edit_game, can_edit_venue, can_manage_event, can_manage_run_registrations,
+    has_staff_rights, organized_events
 )
 from .oidc import SESSION_PASSWORD_LOGIN
 from .filters import (
@@ -743,6 +744,10 @@ class RunViewSet(viewsets.ModelViewSet):
         })
 
 
+VENUE_EDIT_DENIED = 'Только создатель площадки или организатор конвента на ней может её редактировать'
+ROOMS_EDIT_DENIED = 'Только создатель площадки или организатор конвента на ней может менять её помещения'
+
+
 class VenueViewSet(viewsets.ModelViewSet):
     """API для площадок"""
     queryset = Venue.objects.select_related('city', 'city__region').prefetch_related('rooms').all()
@@ -750,17 +755,32 @@ class VenueViewSet(viewsets.ModelViewSet):
     pagination_class = StandardPagination
 
     def get_permissions(self):
-        if self.action == 'destroy':
-            # Удалять может только staff
-            return [IsAdminUser()]
-        if self.action in ['create', 'update', 'partial_update']:
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsAuthenticated()]
         return [AllowAny()]
+
+    def check_object_permissions(self, request, obj):
+        """Править и удалять площадку может её создатель, организатор проведения на ней или администратор"""
+        super().check_object_permissions(request, obj)
+        if request.method in ['PUT', 'PATCH', 'DELETE']:
+            if not can_edit_venue(request.user, obj):
+                raise PermissionDenied(VENUE_EDIT_DENIED)
+
+    def perform_create(self, serializer):
+        """Создать площадку может любой вошедший; запоминаем создателя"""
+        serializer.save(created_by=self.request.user)
 
     def get_queryset(self):
         queryset = super().get_queryset()
         if self.action != 'list':
             return queryset
+
+        user = self.request.user
+        if user.is_authenticated and not has_staff_rights(user):
+            # Права на правку (can_edit) — одним запросом на всю страницу
+            queryset = queryset.annotate(_user_is_venue_organizer=Exists(
+                organized_events(user).filter(venue_id=OuterRef('pk'))
+            ))
 
         # Поиск по названию и адресу (без учёта регистра и разницы ё/е)
         queryset = search_filter(queryset, self.request, ['name', 'address'])
@@ -779,13 +799,31 @@ class RoomViewSet(viewsets.ModelViewSet):
     serializer_class = RoomSerializer
     
     def get_permissions(self):
-        if self.action == 'destroy':
-            # Удалять может только staff
-            return [IsAdminUser()]
-        if self.action in ['create', 'update', 'partial_update']:
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsAuthenticated()]
         return [AllowAny()]
-    
+
+    def check_object_permissions(self, request, obj):
+        """Менять и удалять помещение может тот, кто вправе править его площадку"""
+        super().check_object_permissions(request, obj)
+        if request.method in ['PUT', 'PATCH', 'DELETE']:
+            if not can_edit_venue(request.user, obj.venue):
+                raise PermissionDenied(ROOMS_EDIT_DENIED)
+
+    def perform_create(self, serializer):
+        """Добавлять помещения может тот, кто вправе править площадку"""
+        if not can_edit_venue(self.request.user, serializer.validated_data['venue']):
+            raise PermissionDenied(ROOMS_EDIT_DENIED)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        """Перенос помещения на другую площадку требует прав и на неё (на исходную проверены выше)"""
+        venue = serializer.validated_data.get('venue')
+        if venue is not None and venue != serializer.instance.venue:
+            if not can_edit_venue(self.request.user, venue):
+                raise PermissionDenied(ROOMS_EDIT_DENIED)
+        serializer.save()
+
     def get_queryset(self):
         queryset = super().get_queryset()
         

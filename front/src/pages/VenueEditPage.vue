@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus } from '@lucide/vue'
+import { Lock, Plus } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { venuesApi } from '@/api/venues'
 import { useAsyncData } from '@/composables/useAsyncData'
@@ -15,6 +15,7 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import AppTextarea from '@/components/ui/AppTextarea.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import FormField from '@/components/ui/FormField.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -147,6 +148,17 @@ async function submit() {
       <div aria-busy="true" aria-label="Загрузка площадки">
         <AppSkeleton v-for="n in 4" :key="n" height="2.5rem" radius="md" class="venue-form__skeleton" />
       </div>
+    </template>
+
+    <template v-else-if="isEdit && !venue.canEdit">
+      <PageHeader :back="back" />
+      <EmptyState
+        :icon="Lock"
+        title="Нет прав на редактирование"
+        description="Изменять площадку могут её создатель, организаторы конвентов на ней и администраторы."
+      >
+        <AppButton :to="back.to">Вернуться к площадке</AppButton>
+      </EmptyState>
     </template>
 
     <template v-else>

@@ -38,8 +38,9 @@ export function normalizeCommonEvent(raw) {
  * Список: + runsCount.
  * Полный вид: + description (описание конвента), links[], organizers[], games[] (кратко),
  *   runs[] ({id, gameName, date}), runsCount, createdAt, updatedAt.
- * Расписание: + description, cityTimezone, venueRooms[], organizers[], conventionOrganizers[],
+ * Расписание: + description, cityTimezone, venueRooms[], venueCanEdit, organizers[], conventionOrganizers[],
  *   links[], runs[] (normalizeRun, вид расписания), commonEvents[], venues[], games[], runsCount.
+ *   venueCanEdit — текущий пользователь может добавлять и менять помещения площадки проведения.
  */
 export function normalizeEvent(raw, { schedule = false } = {}) {
   if (!raw) return null
@@ -55,6 +56,7 @@ export function normalizeEvent(raw, { schedule = false } = {}) {
     venue: normalizeVenueBrief(raw.venue),
     venueName: raw.venue_name ?? null,
     venueRooms: (raw.venue_rooms ?? []).map(normalizeRoom),
+    venueCanEdit: Boolean(raw.venue_can_edit),
     dateStart: raw.date_start ?? null,
     dateEnd: raw.date_end ?? null,
     capacity: raw.capacity ?? null,

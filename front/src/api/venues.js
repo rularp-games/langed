@@ -3,7 +3,10 @@ import { compact, normalizeCity, normalizeList, normalizePage, normalizeRoom } f
 
 export { normalizeRoom }
 
-/** Площадка: {id, name, address, city, description, capacity (число|null), rooms[], createdAt, updatedAt}. */
+/**
+ * Площадка: {id, name, address, city, description, capacity (число|null), rooms[], canEdit, createdAt, updatedAt}.
+ * canEdit — текущий пользователь может править и удалять площадку и управлять её помещениями.
+ */
 export function normalizeVenue(raw) {
   if (!raw) return null
   return {
@@ -14,6 +17,7 @@ export function normalizeVenue(raw) {
     description: raw.description ?? '',
     capacity: raw.capacity ?? null,
     rooms: (raw.rooms ?? []).map(normalizeRoom),
+    canEdit: Boolean(raw.can_edit),
     createdAt: raw.created_at ?? null,
     updatedAt: raw.updated_at ?? null,
   }
@@ -47,7 +51,10 @@ export const venuesApi = {
     return normalizeVenue(await api.get(`/api/venues/${id}/`, options))
   },
 
-  /** Обязательны name, cityId. Создавать и менять может любой вошедший, удалять — только staff. */
+  /**
+   * Обязательны name, cityId. Создавать может любой вошедший (он становится создателем площадки),
+   * менять и удалять — создатель, организаторы проведений на площадке и их конвентов, администраторы.
+   */
   async create(data) {
     return normalizeVenue(await api.post('/api/venues/', venuePayload(data)))
   },
@@ -71,7 +78,7 @@ export const venuesApi = {
     return normalizeList(data, normalizeRoom)
   },
 
-  /** Обязательны venueId, name. */
+  /** Обязательны venueId, name. Помещениями управляют те же, кто правит площадку (venue.canEdit). */
   async createRoom(data) {
     return normalizeRoom(await api.post('/api/rooms/', roomPayload(data)))
   },
@@ -80,7 +87,6 @@ export const venuesApi = {
     return normalizeRoom(await api.patch(`/api/rooms/${roomId}/`, roomPayload(data)))
   },
 
-  /** Только staff. */
   removeRoom(roomId) {
     return api.delete(`/api/rooms/${roomId}/`)
   },

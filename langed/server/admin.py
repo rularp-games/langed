@@ -354,12 +354,13 @@ class VenueAdmin(admin.ModelAdmin):
     ordering = ('name',)
     autocomplete_fields = ('city',)
     inlines = [RoomInline]
+    readonly_fields = ('created_by',)
     fieldsets = (
         ('Основная информация', {
             'fields': ('name', 'city', 'address')
         }),
         ('Дополнительно', {
-            'fields': ('description', 'capacity')
+            'fields': ('description', 'capacity', 'created_by')
         }),
     )
     

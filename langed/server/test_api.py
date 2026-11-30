@@ -1103,7 +1103,7 @@ class WritePermissionTests(ApiTestCase):
         self.assertEqual(self.client.delete(standalone).status_code, 403)
         self.assertEqual(self.client.delete(url).status_code, 204)
 
-    def test_dictionaries_delete_is_for_staff(self):
+    def test_dictionaries_delete_permissions(self):
         self.login(self.player)
         city = self.client.post('/api/cities/', {'name': 'Тверь'}, format='json')
         self.assertEqual(city.status_code, 201)
@@ -1113,14 +1113,19 @@ class WritePermissionTests(ApiTestCase):
         self.assertEqual(room.status_code, 201)
         response = self.client.patch(f"/api/venues/{venue.data['id']}/", {'address': 'Адрес'}, format='json')
         self.assertEqual(response.status_code, 200)
-        urls = [
-            f"/api/rooms/{room.data['id']}/", f"/api/venues/{venue.data['id']}/", f"/api/cities/{city.data['id']}/",
-        ]
-        for url in urls:
+        room_url = f"/api/rooms/{room.data['id']}/"
+        venue_url = f"/api/venues/{venue.data['id']}/"
+        city_url = f"/api/cities/{city.data['id']}/"
+        # Город удаляет только staff, площадку и её помещения — создатель площадки
+        self.assertEqual(self.client.delete(city_url).status_code, 403)
+        self.login(self.stranger)
+        for url in (room_url, venue_url):
             self.assertEqual(self.client.delete(url).status_code, 403)
-        self.login(self.staff)
-        for url in urls:
+        self.login(self.player)
+        for url in (room_url, venue_url):
             self.assertEqual(self.client.delete(url).status_code, 204)
+        self.login(self.staff)
+        self.assertEqual(self.client.delete(city_url).status_code, 204)
 
     def test_import_csv_is_for_staff(self):
         def games_file():
@@ -1149,6 +1154,261 @@ class WritePermissionTests(ApiTestCase):
         self.assertEqual(room['venue_id'], self.venue.id)
         link = self.client.get('/api/convention-links/').data[0]
         self.assertEqual(link['convention_id'], self.convention.id)
+
+
+class VenuePermissionTests(ApiTestCase):
+    """
+    Права на площадку и её помещения: создатель площадки, организаторы проведений на ней
+    и их конвентов, администраторы (staff, суперпользователь)
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.creator = User.objects.create(username='venue_creator')
+        cls.superuser = User.objects.create(username='root', is_superuser=True)
+        cls.other_creator = User.objects.create(username='other_creator')
+        Venue.objects.filter(pk=cls.venue.pk).update(created_by=cls.creator)
+        Venue.objects.filter(pk=cls.venue_kazan.pk).update(created_by=cls.other_creator)
+
+    @property
+    def editors(self):
+        return (self.creator, self.organizer, self.conv_organizer, self.staff, self.superuser)
+
+    @property
+    def outsiders(self):
+        # Мастер прогона в помещении площадки и игрок с заявкой на проведение прав на площадку не получают
+        return (self.stranger, self.player, self.master)
+
+    def as_user(self, user):
+        self.client = APIClient()
+        if user is not None:
+            self.login(user)
+
+    def venue_url(self, venue=None):
+        return f'/api/venues/{(venue or self.venue).id}/'
+
+    def test_anonymous_cannot_write(self):
+        self.as_user(None)
+        room = Room.objects.create(venue=self.venue, name='Гостевая')
+        self.assertEqual(self.client.patch(self.venue_url(), {'address': 'Новый'}, format='json').status_code, 403)
+        self.assertEqual(self.client.delete(self.venue_url()).status_code, 403)
+        response = self.client.post('/api/rooms/', {'name': 'Зал 3', 'venue_id': self.venue.id}, format='json')
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.patch(f'/api/rooms/{room.id}/', {'name': 'X'}, format='json').status_code, 403)
+        self.assertEqual(self.client.delete(f'/api/rooms/{room.id}/').status_code, 403)
+        self.assertTrue(Venue.objects.filter(pk=self.venue.pk).exists())
+        self.assertTrue(Room.objects.filter(pk=room.pk).exists())
+
+    def test_venue_update(self):
+        for user in self.outsiders:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                response = self.client.patch(self.venue_url(), {'address': user.username}, format='json')
+                self.assertEqual(response.status_code, 403)
+                self.assertIn('detail', response.data)
+        for user in self.editors:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                response = self.client.patch(self.venue_url(), {'address': user.username}, format='json')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['address'], user.username)
+                self.assertTrue(response.data['can_edit'])
+        # Правка другим пользователем не меняет создателя
+        self.assertEqual(Venue.objects.get(pk=self.venue.pk).created_by, self.creator)
+
+    def test_rights_do_not_spread_to_other_venues(self):
+        # venue_kazan не связана ни с проведениями организаторов, ни с создателем площадки venue
+        url = self.venue_url(self.venue_kazan)
+        for user in (self.creator, self.organizer, self.conv_organizer):
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                self.assertFalse(self.client.get(url).data['can_edit'])
+                self.assertEqual(self.client.patch(url, {'address': 'X'}, format='json').status_code, 403)
+                self.assertEqual(self.client.delete(url).status_code, 403)
+        self.as_user(self.other_creator)
+        self.assertTrue(self.client.get(url).data['can_edit'])
+
+    def test_venue_delete(self):
+        for user in self.outsiders:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                self.assertEqual(self.client.delete(self.venue_url()).status_code, 403)
+        self.assertTrue(Venue.objects.filter(pk=self.venue.pk).exists())
+        for user in self.editors:
+            with self.subTest(user=user.username):
+                venue = Venue.objects.create(name=f'Площадка {user.username}', city=self.moscow, created_by=self.creator)
+                ConventionEvent.objects.filter(pk=self.event.pk).update(venue=venue)
+                self.as_user(user)
+                self.assertEqual(self.client.delete(self.venue_url(venue)).status_code, 204)
+                self.assertFalse(Venue.objects.filter(pk=venue.pk).exists())
+
+    def test_room_create(self):
+        for user in self.outsiders:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                response = self.client.post('/api/rooms/', {'name': 'Чужой зал', 'venue_id': self.venue.id}, format='json')
+                self.assertEqual(response.status_code, 403)
+                self.assertIn('detail', response.data)
+        self.assertFalse(Room.objects.filter(name='Чужой зал').exists())
+        for user in self.editors:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                name = f'Зал {user.username}'
+                response = self.client.post('/api/rooms/', {'name': name, 'venue_id': self.venue.id}, format='json')
+                self.assertEqual(response.status_code, 201)
+                self.assertEqual(Room.objects.get(name=name).venue, self.venue)
+
+    def test_room_create_in_foreign_venue_is_forbidden(self):
+        for user in (self.creator, self.organizer, self.conv_organizer):
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                response = self.client.post(
+                    '/api/rooms/', {'name': 'Зал', 'venue_id': self.venue_kazan.id}, format='json'
+                )
+                self.assertEqual(response.status_code, 403)
+        self.assertFalse(Room.objects.filter(venue=self.venue_kazan).exists())
+
+    def test_room_update(self):
+        url = f'/api/rooms/{self.room.id}/'
+        for user in self.outsiders:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                self.assertEqual(self.client.patch(url, {'name': 'Чужое'}, format='json').status_code, 403)
+        self.assertEqual(Room.objects.get(pk=self.room.pk).name, 'Зал 1')
+        for user in self.editors:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                response = self.client.patch(url, {'name': user.username, 'blackbox': True}, format='json')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['name'], user.username)
+
+    def test_room_delete(self):
+        for user in self.outsiders:
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                self.assertEqual(self.client.delete(f'/api/rooms/{self.room.id}/').status_code, 403)
+        self.assertTrue(Room.objects.filter(pk=self.room.pk).exists())
+        for user in self.editors:
+            with self.subTest(user=user.username):
+                room = Room.objects.create(venue=self.venue, name=f'Удаляемый {user.username}')
+                self.as_user(user)
+                self.assertEqual(self.client.delete(f'/api/rooms/{room.id}/').status_code, 204)
+                self.assertFalse(Room.objects.filter(pk=room.pk).exists())
+
+    def test_room_move_requires_rights_on_both_venues(self):
+        url = f'/api/rooms/{self.room.id}/'
+        foreign_room = Room.objects.create(venue=self.venue_kazan, name='Казанский зал')
+        for user in (self.creator, self.organizer, self.conv_organizer):
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                # Права только на исходную площадку
+                response = self.client.patch(url, {'venue_id': self.venue_kazan.id}, format='json')
+                self.assertEqual(response.status_code, 403)
+                # Права только на целевую площадку
+                response = self.client.patch(
+                    f'/api/rooms/{foreign_room.id}/', {'venue_id': self.venue.id}, format='json'
+                )
+                self.assertEqual(response.status_code, 403)
+        self.assertEqual(Room.objects.get(pk=self.room.pk).venue, self.venue)
+        self.assertEqual(Room.objects.get(pk=foreign_room.pk).venue, self.venue_kazan)
+        # Создатель обеих площадок переносит помещение; staff — тоже
+        Venue.objects.filter(pk=self.venue_kazan.pk).update(created_by=self.creator)
+        self.as_user(self.creator)
+        response = self.client.patch(url, {'venue_id': self.venue_kazan.id}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['venue_id'], self.venue_kazan.id)
+        self.as_user(self.staff)
+        response = self.client.patch(url, {'venue_id': self.venue.id}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['venue_id'], self.venue.id)
+
+    def test_room_update_with_same_venue_is_not_a_move(self):
+        self.as_user(self.organizer)
+        response = self.client.patch(
+            f'/api/rooms/{self.room.id}/', {'name': 'Зал 1', 'venue_id': self.venue.id}, format='json'
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_create_records_creator(self):
+        self.as_user(self.stranger)
+        response = self.client.post('/api/venues/', {'name': 'Новый клуб', 'city_id': self.moscow.id}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.data['can_edit'])
+        self.assertEqual(Venue.objects.get(pk=response.data['id']).created_by, self.stranger)
+        # created_by из тела запроса игнорируется
+        response = self.client.post(
+            '/api/venues/', {'name': 'Ещё клуб', 'city_id': self.moscow.id, 'created_by': self.staff.id}, format='json'
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Venue.objects.get(pk=response.data['id']).created_by, self.stranger)
+        self.as_user(None)
+        response = self.client.post('/api/venues/', {'name': 'Гость', 'city_id': self.moscow.id}, format='json')
+        self.assertEqual(response.status_code, 403)
+
+    def test_venue_without_creator(self):
+        # Площадки, созданные до появления поля, правят организаторы проведений на них и администраторы
+        Venue.objects.filter(pk=self.venue.pk).update(created_by=None)
+        for user, expected in ((self.stranger, 403), (self.creator, 403), (self.organizer, 200), (self.staff, 200)):
+            with self.subTest(user=user.username):
+                self.as_user(user)
+                response = self.client.patch(self.venue_url(), {'capacity': 10}, format='json')
+                self.assertEqual(response.status_code, expected)
+
+    def test_can_edit_in_detail_and_list(self):
+        cases = [(None, False)] + [(user, False) for user in self.outsiders] + [(user, True) for user in self.editors]
+        for user, expected in cases:
+            with self.subTest(user=getattr(user, 'username', 'anonymous')):
+                self.as_user(user)
+                self.assertIs(self.client.get(self.venue_url()).data['can_edit'], expected)
+                listed = {item['id']: item for item in self.client.get('/api/venues/').data['results']}
+                self.assertIs(listed[self.venue.id]['can_edit'], expected)
+                # Площадку без связи с пользователем в списке правят только администраторы
+                self.assertIs(listed[self.venue_kazan.id]['can_edit'], user in (self.staff, self.superuser))
+
+    def test_schedule_exposes_venue_can_edit(self):
+        url = f'/api/convention-events/{self.event.id}/schedule/'
+        cases = [(None, False)] + [(user, False) for user in self.outsiders] + [(user, True) for user in self.editors]
+        for user, expected in cases:
+            with self.subTest(user=getattr(user, 'username', 'anonymous')):
+                self.as_user(user)
+                self.assertIs(self.client.get(url).data['venue_can_edit'], expected)
+        # Проведение без площадки
+        self.as_user(self.staff)
+        response = self.client.get(f'/api/convention-events/{self.event_past.id}/schedule/')
+        self.assertIs(response.data['venue_can_edit'], False)
+
+    def test_event_organizer_adds_room_from_schedule_editor(self):
+        """Редактор расписания: организатор добавляет помещение площадки проведения и ставит в него прогон"""
+        self.as_user(self.organizer)
+        response = self.client.post('/api/rooms/', {'name': 'Новый зал', 'venue_id': self.venue.id}, format='json')
+        self.assertEqual(response.status_code, 201)
+        room_id = response.data['id']
+        schedule = self.client.get(f'/api/convention-events/{self.event.id}/schedule/').data
+        self.assertIn(room_id, [room['id'] for room in schedule['venue_rooms']])
+        response = self.client.post(f'/api/convention-events/{self.event.id}/add_run/', {
+            'game_id': self.game.id, 'date': f'{self.event.date_start.isoformat()}T12:00:00', 'room_ids': [room_id],
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual([room['id'] for room in response.data['rooms']], [room_id])
+
+    def test_run_master_picks_rooms_without_venue_rights(self):
+        """Выбор существующих помещений в прогоне не требует прав на площадку"""
+        self.as_user(self.master)
+        response = self.client.patch(
+            f'/api/runs/{self.run_soon.id}/', {'room_ids': [self.room.id, self.room_blackbox.id]}, format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual({room['id'] for room in response.data['rooms']}, {self.room.id, self.room_blackbox.id})
+
+    def test_event_organizer_picks_venue_without_venue_rights(self):
+        """Выбор существующей площадки в свойствах проведения не требует прав на неё"""
+        self.as_user(self.organizer)
+        response = self.client.patch(
+            f'/api/convention-events/{self.event.id}/', {'venue_id': self.venue_kazan.id}, format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['venue']['id'], self.venue_kazan.id)
 
 
 class UserSearchTests(ApiTestCase):

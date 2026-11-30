@@ -341,7 +341,16 @@ class Venue(models.Model):
         blank=True,
         verbose_name='Вместимость'
     )
-    
+    # Кто добавил площадку на портал: правит её и помещения наравне с организаторами
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='created_venues',
+        verbose_name='Создатель'
+    )
+
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата создания')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='Дата обновления')
 

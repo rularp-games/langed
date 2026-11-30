@@ -2,6 +2,7 @@ import datetime
 
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from django.utils import timezone as django_timezone
 from .models import (
     Game, Run, Convention, ConventionEvent, City, ConventionLink, Region, Venue, Room, Registration,
@@ -91,6 +92,36 @@ def can_manage_event(user, event):
     if user.is_staff:
         return True
     return is_event_organizer(user, event)
+
+
+def organized_events(user):
+    """Проведения, где пользователь — организатор проведения или его конвента"""
+    return ConventionEvent.objects.filter(Q(organizers=user) | Q(convention__organizers=user))
+
+
+def is_venue_organizer(user, venue):
+    """
+    Организует ли пользователь проведение на площадке (сам или как организатор конвента).
+    В списке используется аннотация _user_is_venue_organizer (без запросов на каждый объект).
+    """
+    flag = getattr(venue, '_user_is_venue_organizer', None)
+    if flag is not None:
+        return flag
+    return organized_events(user).filter(venue=venue).exists()
+
+
+def can_edit_venue(user, venue):
+    """
+    Может ли пользователь править и удалять площадку и управлять её помещениями:
+    создатель площадки, организатор проведения на ней или его конвента, администратор
+    """
+    if user is None or not user.is_authenticated:
+        return False
+    if has_staff_rights(user):
+        return True
+    if venue.created_by_id == user.id:
+        return True
+    return is_venue_organizer(user, venue)
 
 
 def can_manage_run_registrations(user, run):
@@ -296,11 +327,19 @@ class VenueSerializer(serializers.ModelSerializer):
         write_only=True
     )
     rooms = RoomBriefSerializer(many=True, read_only=True)
-    
+    can_edit = serializers.SerializerMethodField()
+
     class Meta:
         model = Venue
-        fields = ['id', 'name', 'address', 'city', 'city_id', 'description', 'capacity', 'rooms', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        fields = [
+            'id', 'name', 'address', 'city', 'city_id', 'description', 'capacity', 'rooms',
+            'can_edit', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'can_edit']
+
+    def get_can_edit(self, obj):
+        """Может ли текущий пользователь править площадку и её помещения"""
+        return can_edit_venue(get_request_user(self), obj)
 
 
 class VenueBriefSerializer(serializers.ModelSerializer):
@@ -735,6 +774,7 @@ class ConventionScheduleSerializer(EventCountersMixin, serializers.ModelSerializ
     venue = VenueBriefSerializer(read_only=True)
     venue_name = serializers.CharField(source='venue.name', read_only=True, allow_null=True)
     venue_rooms = serializers.SerializerMethodField()
+    venue_can_edit = serializers.SerializerMethodField()
     organizers = UserPublicSerializer(many=True, read_only=True)
     convention_organizers = UserPublicSerializer(source='convention.organizers', many=True, read_only=True)
     links = serializers.SerializerMethodField()
@@ -758,7 +798,7 @@ class ConventionScheduleSerializer(EventCountersMixin, serializers.ModelSerializ
         fields = [
             'id', 'convention', 'convention_name', 'convention_description',
             'city', 'city_name', 'city_timezone', 'date_start', 'date_end',
-            'venue', 'venue_name', 'venue_rooms',
+            'venue', 'venue_name', 'venue_rooms', 'venue_can_edit',
             'organizers', 'convention_organizers', 'links',
             'runs', 'common_events', 'venues', 'games', 'can_edit', 'source_url',
             # Поля регистрации
@@ -775,6 +815,14 @@ class ConventionScheduleSerializer(EventCountersMixin, serializers.ModelSerializ
         if obj.venue:
             return RoomBriefSerializer(obj.venue.rooms.all(), many=True, context=self.context).data
         return []
+
+    def get_venue_can_edit(self, obj):
+        """Может ли текущий пользователь добавлять и менять помещения площадки проведения"""
+        if obj.venue is None:
+            return False
+        user = get_request_user(self)
+        # Организатор этого проведения правит и его площадку — без лишнего запроса
+        return can_manage_event(user, obj) or can_edit_venue(user, obj.venue)
     
     def get_venues(self, obj):
         """Получить уникальные площадки из всех прогонов конвента (через помещения)"""

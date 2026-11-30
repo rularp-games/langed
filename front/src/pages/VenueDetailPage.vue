@@ -8,7 +8,6 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
-import { useAuthStore } from '@/stores/auth'
 import { plural } from '@/utils/format'
 import EventCard from '@/components/EventCard.vue'
 import VenueRooms from '@/components/venue/VenueRooms.vue'
@@ -22,7 +21,6 @@ const props = defineProps({
 })
 
 const router = useRouter()
-const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 const back = { to: { name: 'venues' }, label: 'Все площадки' }
@@ -101,12 +99,12 @@ async function removeVenue() {
 
     <template v-else>
       <PageHeader :title="venue.name" :back="back">
-        <template v-if="auth.isAuthenticated" #actions>
+        <template v-if="venue.canEdit" #actions>
           <AppButton :to="{ name: 'venue-edit', params: { id: venue.id } }">
             <Pencil :size="16" aria-hidden="true" />
             Изменить
           </AppButton>
-          <AppButton v-if="auth.user?.isStaff" variant="ghost" :loading="deleting" @click="removeVenue">
+          <AppButton variant="ghost" :loading="deleting" @click="removeVenue">
             <Trash2 :size="16" aria-hidden="true" />
             Удалить
           </AppButton>
@@ -120,7 +118,7 @@ async function removeVenue() {
             <p class="prose">{{ venue.description }}</p>
           </section>
 
-          <VenueRooms :venue-id="venue.id" :rooms="venue.rooms" @update:rooms="setRooms" />
+          <VenueRooms :venue-id="venue.id" :rooms="venue.rooms" :editable="venue.canEdit" @update:rooms="setRooms" />
 
           <section v-if="events?.items.length" aria-labelledby="venue-events">
             <h2 id="venue-events">Ближайшие проведения конвентов здесь</h2>
