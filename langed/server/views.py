@@ -3,7 +3,7 @@ import io
 import logging
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
@@ -508,6 +508,12 @@ class GameViewSet(viewsets.ModelViewSet):
             )
 
 
+class RunMoved(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = 'Прогон только что изменили. Обновите страницу и попробуйте ещё раз.'
+    default_code = 'run_moved'
+
+
 def lock_row(instance):
     """
     Блокирует строку прогона или проведения до конца транзакции. Всё, что меняет заявки, сначала
@@ -662,6 +668,12 @@ class RunViewSet(viewsets.ModelViewSet):
         run = serializer.save()
         run.masters.add(self.request.user)
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        """Блокировка до чтения: сохранение записывает все поля и стёрло бы параллельную отмену"""
+        lock_row(self.get_object())
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
         """При переносе прогона в другое проведение проверяем права на это проведение"""
         if 'convention_event' in serializer.validated_data:
@@ -713,10 +725,20 @@ class RunViewSet(viewsets.ModelViewSet):
         run.masters.remove(user)
         return Response(RunSerializer(run, context={'request': request}).data)
     
-    def locked_run(self):
-        """Прогон с блокировкой строки до конца транзакции; данные прочитаны уже после неё"""
-        lock_row(self.get_object())
-        return self.get_object()
+    def locked_run(self, with_event=False):
+        """
+        Прогон с блокировкой строки до конца транзакции; данные прочитаны уже после неё.
+        with_event — сначала заблокировать проведение: порядок «проведение → прогон» общий для всех.
+        """
+        run = self.get_object()
+        if with_event and run.convention_event:
+            lock_row(run.convention_event)
+        lock_row(run)
+        locked = self.get_object()
+        if with_event and locked.convention_event_id != run.convention_event_id:
+            # Прогон успели перенести: заблокировано не то проведение, а брать новое после прогона нельзя
+            raise RunMoved()
+        return locked
 
     def managed_run(self, request):
         """То же для действий, доступных только управляющим прогоном"""
@@ -777,7 +799,7 @@ class RunViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def register(self, request, pk=None):
         """Зарегистрироваться на прогон как игрок"""
-        run = self.locked_run()
+        run = self.locked_run(with_event=True)
 
         # На прошедший прогон зарегистрироваться нельзя
         if run.date < timezone.now():
@@ -1448,6 +1470,7 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
         )
     
     @action(detail=True, methods=['patch'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def update_run(self, request, pk=None):
         """Обновить прогон в расписании конвента"""
         event = self.get_object()
@@ -1457,7 +1480,7 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
             return Response({'error': 'run_id обязателен'}, status=status.HTTP_400_BAD_REQUEST)
         
         try:
-            run = Run.objects.get(id=run_id, convention_event=event)
+            run = Run.objects.select_for_update().get(id=run_id, convention_event=event)
         except Run.DoesNotExist:
             return Response({'error': 'Прогон не найден'}, status=status.HTTP_404_NOT_FOUND)
         

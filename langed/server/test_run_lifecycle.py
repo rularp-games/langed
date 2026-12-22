@@ -1,5 +1,6 @@
 """Отмена прогона, массовое подтверждение заявок и скрытие почты в поиске людей"""
 import datetime
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -100,6 +101,52 @@ class RunLifecycleTests(TestCase):
             row.refresh_from_db()
         self.assertEqual([row.status for row in rows], ['confirmed', 'confirmed', 'pending'])
         self.assertEqual(technician.status, 'confirmed')
+
+    def test_edit_does_not_undo_parallel_cancellation(self):
+        """Прогон отменили, пока правка ждала блокировку: отмена остаётся"""
+        def cancel(run):
+            Run.objects.filter(pk=run.pk).update(cancelled_at=timezone.now(), cancel_reason='Болезнь')
+
+        self.client.force_login(self.master)
+        with mock.patch('server.views.lock_row', side_effect=cancel):
+            response = self.client.patch(
+                f'/api/runs/{self.run.pk}/', {'duration': 90}, content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.run.refresh_from_db()
+        self.assertEqual((self.run.duration, self.run.cancel_reason), (90, 'Болезнь'))
+        self.assertIsNotNone(self.run.cancelled_at)
+
+    def test_register_rechecks_event_registration_under_lock(self):
+        """Игрок снялся с конвента, пока запись на прогон ждала блокировку: заявка не создаётся"""
+        event = ConventionEvent.objects.create(
+            convention=Convention.objects.create(name='Конвент'), city=self.city,
+            date_start=self.run.date.date(), date_end=self.run.date.date())
+        Run.objects.filter(pk=self.run.pk).update(convention_event=event)
+        ConventionEventRegistration.objects.create(convention_event=event, user=self.players[0], status='confirmed')
+        locked = []
+
+        def unregister(row):
+            locked.append(type(row))
+            ConventionEventRegistration.objects.all().delete()
+
+        with mock.patch('server.views.lock_row', side_effect=unregister):
+            response = self.post(self.players[0], 'register')
+        self.assertEqual(response.json()['code'], 'event_registration_required')
+        self.assertFalse(Registration.objects.exists())
+        # Обратный порядок привёл бы к взаимной блокировке со снятием с конвента
+        self.assertEqual(locked, [ConventionEvent, Run])
+
+    def test_register_conflicts_when_run_is_moved(self):
+        event = ConventionEvent.objects.create(
+            convention=Convention.objects.create(name='Конвент'), city=self.city,
+            date_start=self.run.date.date(), date_end=self.run.date.date())
+
+        def move(run):
+            Run.objects.filter(pk=self.run.pk).update(convention_event=event)
+
+        with mock.patch('server.views.lock_row', side_effect=move):
+            self.assertEqual(self.post(self.players[0], 'register').status_code, 409)
+        self.assertFalse(Registration.objects.exists())
 
     def test_confirm_pending_for_event(self):
         today = timezone.localdate()
