@@ -5,7 +5,7 @@ import { useAuthDialog } from '@/composables/useAuthDialog'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { ROLE_PREFERENCES, pendingLabel, runAvailability, runSeatsLabel } from '@/utils/registration'
+import { ROLE_PREFERENCES, isRunOver, pendingLabel, runAvailability, runSeatsLabel } from '@/utils/registration'
 import { plural } from '@/utils/format'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -32,6 +32,7 @@ const confirm = useConfirm()
 const { requireAuth } = useAuthDialog()
 
 const availability = computed(() => runAvailability(props.run))
+const over = computed(() => isRunOver(availability.value))
 const mine = computed(() => props.run.myRegistration)
 const isMaster = computed(() => props.run.masters.some((master) => master.id === auth.user?.id))
 
@@ -50,7 +51,7 @@ const asksRole = computed(() => {
 const asksTechnician = computed(() => Number(props.run.game?.technicians) > 0)
 
 const pending = computed(() =>
-  props.run.canManageRegistrations && availability.value.key !== 'past'
+  props.run.canManageRegistrations && !isRunOver(availability.value)
     ? pendingLabel(props.run.pendingRegistrationsCount)
     : '',
 )
@@ -160,9 +161,13 @@ async function cancel() {
       <AppBadge :tone="availability.tone">{{ availability.label }}</AppBadge>
     </div>
 
-    <p v-if="availability.key !== 'past' && seats" class="signup__seats">
+    <p v-if="!over && seats" class="signup__seats">
       {{ seats }}<template v-if="free"> · {{ free }}</template>
     </p>
+
+    <AppAlert v-if="run.cancelledAt" tone="danger" title="Прогон отменён">
+      <span class="signup__reason">{{ run.cancelReason || 'Мастер не указал причину.' }}</span>
+    </AppAlert>
 
     <!-- Заявки игроков стоят внизу страницы — мастеру сразу видно, что они ждут. -->
     <AppAlert v-if="pending" tone="warning">
@@ -173,7 +178,7 @@ async function cancel() {
     <!-- Моя заявка -->
     <div v-if="mine" class="signup__mine">
       <RegistrationStatusBadge :status="mine.status" mine />
-      <p v-if="statusNote && availability.key !== 'past'" class="text-muted">{{ statusNote }}</p>
+      <p v-if="statusNote && !over" class="text-muted">{{ statusNote }}</p>
       <dl v-if="(asksRole && rolePreferenceLabel) || mine.isTechnician || mine.comment" class="signup__details">
         <div v-if="asksRole && rolePreferenceLabel">
           <dt>Роль</dt>
@@ -188,10 +193,13 @@ async function cancel() {
           <dd class="prose">{{ mine.comment }}</dd>
         </div>
       </dl>
-      <AppButton v-if="availability.key !== 'past'" :loading="cancelling" block @click="cancel">
+      <AppButton v-if="!over" :loading="cancelling" block @click="cancel">
         {{ removable ? 'Удалить заявку' : 'Отменить запись' }}
       </AppButton>
     </div>
+
+    <!-- Для отменённого всё сказано выше. -->
+    <template v-else-if="availability.key === 'cancelled'" />
 
     <p v-else-if="availability.key === 'past'" class="text-muted">Прогон уже прошёл — запись недоступна.</p>
 
@@ -269,6 +277,10 @@ async function cancel() {
 }
 .signup__head h2 {
   font-size: var(--text-md);
+}
+.signup__reason {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .signup__seats {
   font-weight: 550;

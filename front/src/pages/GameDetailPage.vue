@@ -74,7 +74,7 @@ async function copyLink() {
 }
 
 async function addCreator(user) {
-  game.value = await gamesApi.addCreator(game.value.id, user.username)
+  game.value = await gamesApi.addCreator(game.value.id, user.id)
 }
 
 async function removeCreator(person) {

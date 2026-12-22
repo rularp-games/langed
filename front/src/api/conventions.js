@@ -78,8 +78,8 @@ export const conventionsApi = {
   },
 
   /** @returns {Promise<object>} обновлённый конвент */
-  async addOrganizer(id, username) {
-    return normalizeConvention(await api.post(`/api/conventions/${id}/add_organizer/`, { username }))
+  async addOrganizer(id, userId) {
+    return normalizeConvention(await api.post(`/api/conventions/${id}/add_organizer/`, { user_id: userId }))
   },
 
   async removeOrganizer(id, userId) {

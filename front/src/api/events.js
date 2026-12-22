@@ -191,8 +191,8 @@ export const eventsApi = {
   // --- Организаторы проведения ---
 
   /** @returns {Promise<object>} обновлённое проведение (полный вид) */
-  async addOrganizer(id, username) {
-    return normalizeEvent(await api.post(`${base(id)}/add_organizer/`, { username }))
+  async addOrganizer(id, userId) {
+    return normalizeEvent(await api.post(`${base(id)}/add_organizer/`, { user_id: userId }))
   },
 
   async removeOrganizer(id, userId) {
@@ -214,6 +214,11 @@ export const eventsApi = {
   async unregister(id) {
     const data = await api.post(`${base(id)}/unregister/`)
     return { runsUnregistered: data?.runs_unregistered ?? 0 }
+  },
+
+  /** Подтвердить ожидающие заявки по порядку, пока есть места. @returns {Promise<number>} сколько подтверждено */
+  async confirmPending(id) {
+    return (await api.post(`${base(id)}/confirm_pending/`)).confirmed
   },
 
   /** Заявки на проведение (организаторы, staff). */

@@ -398,7 +398,7 @@ class RunListTests(ApiTestCase):
             'id', 'game', 'masters', 'date', 'date_local', 'duration',
             'city', 'city_id', 'city_timezone', 'rooms', 'venue_name',
             'convention_event', 'convention_name', 'max_players', 'registration_open',
-            'registered_count', 'confirmed_count', 'pending_registrations_count', 'available_slots', 'is_full',
+            'cancelled_at', 'cancel_reason', 'registered_count', 'confirmed_count', 'pending_registrations_count', 'available_slots', 'is_full',
             'current_user_registration', 'effective_max_players',
             'can_edit', 'can_manage_registrations',
         })
@@ -1421,11 +1421,9 @@ class UserSearchTests(ApiTestCase):
     def test_email_is_for_staff_only(self):
         self.login(self.player)
         response = self.client.get('/api/users/search/?q=organ')
-        self.assertEqual(
-            sorted(u['username'] for u in response.data), ['conv_organizer', 'organizer']
-        )
+        self.assertEqual({u['id'] for u in response.data}, {self.conv_organizer.id, self.organizer.id})
         for user in response.data:
-            self.assertEqual(set(user), {'id', 'username', 'display_name', 'is_pending'})
+            self.assertEqual(set(user), {'id', 'display_name', 'is_pending'})
         self.login(self.staff)
         response = self.client.get('/api/users/search/?q=organizer')
         emails = {u['username']: u['email'] for u in response.data}
@@ -1436,7 +1434,7 @@ class UserSearchTests(ApiTestCase):
         self.assertEqual(self.client.get('/api/users/search/?q=example.com').data, [])
         self.assertEqual(self.client.get('/api/users/search/?q=org@').data, [])
         response = self.client.get('/api/users/search/?q=ORG@example.com')
-        self.assertEqual([u['username'] for u in response.data], ['organizer'])
+        self.assertEqual([u['id'] for u in response.data], [self.organizer.id])
 
 
 class EventDateRangeTests(ApiTestCase):

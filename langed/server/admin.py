@@ -427,7 +427,7 @@ class RunAdmin(admin.ModelAdmin):
             'fields': ('game', 'masters', 'city', 'rooms', 'convention_event')
         }),
         ('Дата и настройки', {
-            'fields': ('date', 'duration', 'max_players', 'registration_open')
+            'fields': ('date', 'duration', 'max_players', 'registration_open', 'cancelled_at', 'cancel_reason')
         }),
     )
     

@@ -447,6 +447,9 @@ class Run(models.Model):
         default=True,
         verbose_name='Регистрация открыта'
     )
+    # Отменённый прогон не удаляется: записавшиеся видят отмену и причину, заявки сохраняются
+    cancelled_at = models.DateTimeField(null=True, blank=True, verbose_name='Отменён')
+    cancel_reason = models.CharField(max_length=500, blank=True, verbose_name='Причина отмены')
     
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата создания')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='Дата обновления')

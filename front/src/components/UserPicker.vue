@@ -14,7 +14,7 @@ import UserCreateDialog from './UserCreateDialog.vue'
  * Стрелки — перемещение по списку, Enter — выбор, Esc — закрыть. После выбора поле очищается.
  *   <UserPicker label="Добавить автора" :exclude="game.creators.map((c) => c.id)" @select="add" />
  * Администратору последним пунктом предлагается завести человека, которого ещё нет на портале.
- * Событие select: {id, username, displayName, email|null} — username нужен для add_* в API.
+ * Событие select: {id, displayName, username|null, email|null} — логин и почта приходят только администраторам.
  */
 const props = defineProps({
   /** Подпись поля для экранных дикторов. */

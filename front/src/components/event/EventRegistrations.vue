@@ -1,8 +1,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { Check, MessageSquare, RotateCcw, X } from '@lucide/vue'
+import { Check, CheckCheck, MessageSquare, RotateCcw, X } from '@lucide/vue'
 import { eventsApi } from '@/api/events'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { useInboxStore } from '@/stores/inbox'
 import { formatTimestamp } from '@/utils/datetime'
@@ -30,6 +31,7 @@ const emit = defineEmits(['changed'])
 
 const toast = useToast()
 const inbox = useInboxStore()
+const confirm = useConfirm()
 const { data, error, reload } = useAsyncData((signal) => eventsApi.registrations(props.eventId, { signal }), {
   watch: () => props.eventId,
 })
@@ -71,8 +73,44 @@ function replace(updated) {
   data.value = data.value.map((item) => (item.id === updated.id ? updated : item))
 }
 
+const confirmingAll = ref(false)
+
+async function confirmAll() {
+  if (confirmingAll.value) return
+  const ok = await confirm({
+    title: 'Подтвердить ожидающие заявки?',
+    message: `Ждут ответа: ${counts.value.pending}. ${
+      props.capacity ? `Подтвердим по порядку подачи, пока не займут все места (${props.capacity}).` : 'Лимита мест нет — подтвердим все.'
+    }`,
+    confirmText: 'Подтвердить',
+  })
+  if (!ok) return
+  confirmingAll.value = true
+  try {
+    const confirmed = await eventsApi.confirmPending(props.eventId)
+    await reload()
+    emit('changed')
+    inbox.refresh()
+    if (confirmed) toast.success(`Подтверждено заявок: ${confirmed}`)
+    else toast.info('Свободных мест нет — заявки остались ждать')
+  } catch (err) {
+    toast.apiError(err, 'Не удалось подтвердить заявки')
+  } finally {
+    confirmingAll.value = false
+  }
+}
+
+async function overLimitAccepted(status) {
+  if (status !== 'confirmed' || !props.capacity || counts.value.confirmed < props.capacity) return true
+  return confirm({
+    title: 'Все места заняты',
+    message: `Уже подтверждено ${counts.value.confirmed} из ${props.capacity}. Подтвердить ещё одного участника сверх лимита?`,
+    confirmText: 'Подтвердить сверх лимита',
+  })
+}
+
 async function setStatus(registration, status) {
-  if (busy.has(registration.id)) return
+  if (busy.has(registration.id) || !(await overLimitAccepted(status))) return
   busy.add(registration.id)
   try {
     replace(await eventsApi.updateRegistration(props.eventId, registration.id, { status }))
@@ -123,6 +161,10 @@ async function saveComment() {
     <div class="eregs__head">
       <h2 id="eregs-title">Заявки на участие</h2>
       <span v-if="data" class="eregs__summary">{{ summary }}</span>
+      <AppButton v-if="counts.pending > 1" size="sm" class="eregs__all" :loading="confirmingAll" @click="confirmAll">
+        <CheckCheck :size="14" aria-hidden="true" />
+        Подтвердить ожидающие
+      </AppButton>
     </div>
 
     <ErrorState v-if="error" :error="error" title="Не удалось загрузить заявки" @retry="reload" />
@@ -244,6 +286,9 @@ async function saveComment() {
 }
 .eregs__head h2 {
   font-size: var(--text-lg);
+}
+.eregs__all {
+  margin-left: auto;
 }
 .eregs__summary {
   color: var(--text-muted);

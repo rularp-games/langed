@@ -128,7 +128,9 @@ const overlaps = (a, b) => a.start < b.end && b.start < a.end
  * Конфликты по помещениям: прогоны, пересекающиеся по времени в общем помещении.
  * @returns {Map<number, {run: object, room: object}[]>} id прогона → с кем и где он пересекается
  */
-export function findConflicts(runs) {
+export function findConflicts(allRuns) {
+  // Отменённый прогон помещение не занимает.
+  const runs = allRuns.filter((run) => !run.cancelledAt)
   const conflicts = new Map()
   const add = (run, other, room) => {
     if (!conflicts.has(run.id)) conflicts.set(run.id, [])
@@ -160,7 +162,8 @@ export function findConflicts(runs) {
  * @returns {{rooms: {run, room}[], masters: {run, master}[]}}
  */
 export function draftConflicts(runs, draft) {
-  const others = runs.filter((run) => run.id !== draft.id)
+  if (draft.cancelledAt) return { rooms: [], masters: [] }
+  const others = runs.filter((run) => run.id !== draft.id && !run.cancelledAt)
   const rooms = findConflicts([...others, draft]).get(draft.id) ?? []
   const masters = []
   const span = absoluteSpan(draft)
@@ -329,7 +332,8 @@ export function runBadges(run, { myRuns, userId } = {}) {
   else if (status === 'pending') badges.push({ key: 'mine', tone: 'warning', label: 'Заявка подана' })
   else if (status === 'waitlist') badges.push({ key: 'mine', tone: 'info', label: 'Вы в листе ожидания' })
 
-  if (!isPast(run.date)) {
+  if (run.cancelledAt) badges.push({ key: 'cancelled', tone: 'danger', label: 'Отменён' })
+  else if (!isPast(run.date)) {
     if (!run.registrationOpen) badges.push({ key: 'closed', tone: 'neutral', label: 'Запись закрыта' })
     else if (run.isFull) badges.push({ key: 'full', tone: 'warning', label: 'Мест нет' })
   }

@@ -164,6 +164,7 @@ const conflicts = computed(() => {
   if (!form.day || timeMinutes.value === null || !durationNumber.value) return []
   const { rooms, masters } = draftConflicts(props.event.runs, {
     id: props.run?.id ?? -1,
+    cancelledAt: props.run?.cancelledAt ?? null,
     dateLocal: toLocalDateTime(form.day, timeMinutes.value),
     duration: durationNumber.value,
     rooms: roomOptions.value.filter((room) => form.roomIds.includes(room.id)),

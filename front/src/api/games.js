@@ -78,8 +78,8 @@ export const gamesApi = {
   },
 
   /** @returns {Promise<object>} обновлённая игра */
-  async addCreator(id, username) {
-    return normalizeGame(await api.post(`/api/games/${id}/add_creator/`, { username }))
+  async addCreator(id, userId) {
+    return normalizeGame(await api.post(`/api/games/${id}/add_creator/`, { user_id: userId }))
   },
 
   /** @returns {Promise<object>} обновлённая игра */
