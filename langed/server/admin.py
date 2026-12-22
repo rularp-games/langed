@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.urls import path
 from django.shortcuts import render, redirect
 from datetime import time
-from .models import Game, City, Region, Convention, ConventionEvent, Run, ConventionLink, Venue, Room, Registration, KeycloakIdentity
+from .models import Game, City, Region, Convention, ConventionEvent, Run, ConventionLink, Venue, Room, Registration, KeycloakIdentity, VkAccount
 
 User = get_user_model()
 
@@ -24,11 +24,37 @@ def get_user_display_name(user):
 admin.site.unregister(User)
 
 
+class VkAccountInline(admin.StackedInline):
+    model = VkAccount
+    extra = 0
+    fields = ('vk_id',)
+
+
+class PendingFilter(admin.SimpleListFilter):
+    """Заведённые заранее по VK ID: входили или ещё нет"""
+    title = 'заведён заранее'
+    parameter_name = 'pending'
+
+    def lookups(self, request, model_admin):
+        return [('yes', 'Ещё не входил')]
+
+    def queryset(self, request, queryset):
+        if self.value() == 'yes':
+            return queryset.filter(vk_account__isnull=False, keycloak_identity__isnull=True)
+        return queryset
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     list_display = ('username', 'get_display_name', 'email', 'is_staff', 'is_active')
-    search_fields = ('username', 'first_name', 'last_name', 'email')
-    
+    list_filter = (PendingFilter, *BaseUserAdmin.list_filter)
+    search_fields = ('username', 'first_name', 'last_name', 'email', '=vk_account__vk_id')
+    inlines = [VkAccountInline]
+
+    def get_inlines(self, request, obj):
+        return self.inlines if obj else []
+
+
     def get_display_name(self, obj):
         return get_user_display_name(obj)
     get_display_name.short_description = 'Имя'
@@ -352,9 +378,8 @@ class VenueAdmin(admin.ModelAdmin):
     list_filter = ('city', 'city__region')
     search_fields = ('name', 'address', 'city__name', 'description')
     ordering = ('name',)
-    autocomplete_fields = ('city',)
     inlines = [RoomInline]
-    readonly_fields = ('created_by',)
+    autocomplete_fields = ('city', 'created_by')
     fieldsets = (
         ('Основная информация', {
             'fields': ('name', 'city', 'address')

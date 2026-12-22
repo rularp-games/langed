@@ -174,6 +174,12 @@ from langed.private_settings import (
 # поэтому схема https берётся из X-Forwarded-Proto (см. SECURE_PROXY_SSL_HEADER ниже).
 from langed.private_settings import KEYCLOAK_SERVER_URL, KEYCLOAK_REALM
 
+# Alias провайдера ВКонтакте в Keycloak: по нему узнаём VK ID вошедшего (пусто — не узнавать)
+try:
+    from langed.private_settings import VK_IDP_ALIAS
+except ImportError:
+    VK_IDP_ALIAS = 'vkid'
+
 # Таймаут запросов к Keycloak, секунды (OIDC_TIMEOUT использует mozilla_django_oidc)
 KEYCLOAK_TIMEOUT = 10
 OIDC_TIMEOUT = KEYCLOAK_TIMEOUT

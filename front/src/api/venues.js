@@ -1,10 +1,11 @@
 import { api } from './client'
-import { compact, normalizeCity, normalizeList, normalizePage, normalizeRoom } from './normalize'
+import { compact, normalizeCity, normalizeList, normalizePage, normalizePerson, normalizeRoom } from './normalize'
 
 export { normalizeRoom }
 
 /**
- * Площадка: {id, name, address, city, description, capacity (число|null), rooms[], canEdit, createdAt, updatedAt}.
+ * Площадка: {id, name, address, city, description, capacity (число|null), rooms[], canEdit, owner, createdAt, updatedAt}.
+ * owner — владелец {id, displayName} или null; приходит только администраторам.
  * canEdit — текущий пользователь может править и удалять площадку и управлять её помещениями.
  */
 export function normalizeVenue(raw) {
@@ -18,6 +19,7 @@ export function normalizeVenue(raw) {
     capacity: raw.capacity ?? null,
     rooms: (raw.rooms ?? []).map(normalizeRoom),
     canEdit: Boolean(raw.can_edit),
+    owner: normalizePerson(raw.owner),
     createdAt: raw.created_at ?? null,
     updatedAt: raw.updated_at ?? null,
   }
@@ -30,6 +32,7 @@ function venuePayload(data) {
     city_id: data.cityId,
     description: data.description,
     capacity: data.capacity,
+    owner_id: data.ownerId,
   })
 }
 

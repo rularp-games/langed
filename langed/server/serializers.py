@@ -328,14 +328,32 @@ class VenueSerializer(serializers.ModelSerializer):
     )
     rooms = RoomBriefSerializer(many=True, read_only=True)
     can_edit = serializers.SerializerMethodField()
+    # Владелец площадки: виден администраторам, они же могут передать площадку другому
+    owner = serializers.SerializerMethodField()
+    owner_id = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        source='created_by',
+        write_only=True,
+        required=False
+    )
 
     class Meta:
         model = Venue
         fields = [
             'id', 'name', 'address', 'city', 'city_id', 'description', 'capacity', 'rooms',
-            'can_edit', 'created_at', 'updated_at'
+            'can_edit', 'owner', 'owner_id', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'can_edit']
+
+    def validate_owner_id(self, value):
+        if not has_staff_rights(get_request_user(self)):
+            raise serializers.ValidationError('Передать площадку другому может только администратор')
+        return value
+
+    def get_owner(self, obj):
+        if obj.created_by is None or not has_staff_rights(get_request_user(self)):
+            return None
+        return UserPublicSerializer(obj.created_by).data
 
     def get_can_edit(self, obj):
         """Может ли текущий пользователь править площадку и её помещения"""

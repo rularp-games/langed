@@ -18,6 +18,7 @@ from mozilla_django_oidc.views import (
 )
 
 from .models import KeycloakIdentity
+from .vk_accounts import fetch_vk_id, find_placeholder, link_vk_account
 
 logger = logging.getLogger('mozilla_django_oidc')
 
@@ -146,6 +147,14 @@ class KeycloakOIDCAuthenticationBackend(OIDCAuthenticationBackend):
     (user_from_token_response).
     """
 
+    def vk_id(self, claims):
+        """VK ID входящего пользователя из Keycloak; за один вход запрашивается один раз"""
+        sub = claims.get('sub')
+        cache = self.__dict__.setdefault('_vk_ids', {})
+        if sub not in cache:
+            cache[sub] = fetch_vk_id(sub)
+        return cache[sub]
+
     def unique_username(self, claims):
         """Username из claims; при коллизии добавляется числовой суффикс."""
         base = generate_username(claims)[:USERNAME_MAX_LENGTH]
@@ -160,15 +169,21 @@ class KeycloakOIDCAuthenticationBackend(OIDCAuthenticationBackend):
     def filter_users_by_claims(self, claims):
         """
         Ищет пользователя по sub. Если привязки ещё нет — подбирает пользователя
-        без привязки: по username (разово, для заведённых до появления
-        KeycloakIdentity) или по почте, подтверждённой в Keycloak.
+        без привязки: по VK ID (заведённые заранее), по username (разово, для
+        заведённых до появления KeycloakIdentity) или по почте, подтверждённой в Keycloak.
         """
         sub = claims.get('sub')
         users = self.UserModel.objects.filter(keycloak_identity__sub=sub)
         if users.exists():
             return users
 
-        unlinked = self.UserModel.objects.filter(keycloak_identity__isnull=True)
+        placeholder = find_placeholder(self.vk_id(claims))
+        if placeholder:
+            logger.info(f"Linking pre-created user by VK ID: {placeholder.username}")
+            return self.UserModel.objects.filter(pk=placeholder.pk)
+
+        # Заведённого заранее ни по имени, ни по почте не отдаём: доказательство — только VK ID
+        unlinked = self.UserModel.objects.filter(keycloak_identity__isnull=True, vk_account__isnull=True)
 
         # Старые пользователи: создавались с username == preferred_username.
         # Локальные учётки с паролем (createsuperuser) так не привязываются.
@@ -204,6 +219,7 @@ class KeycloakOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             # Параллельный вход того же пользователя уже создал учётку
             return self.UserModel.objects.get(keycloak_identity__sub=claims['sub'])
 
+        link_vk_account(user, self.vk_id(claims))
         logger.info(f"Created new user: {user.username}")
         return user
 
@@ -215,6 +231,8 @@ class KeycloakOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         user.first_name = claims.get('given_name', user.first_name)
         user.last_name = claims.get('family_name', user.last_name)
         user.save()
+        # ВКонтакте могли привязать или сменить уже после первого входа
+        link_vk_account(user, self.vk_id(claims))
         return user
 
     def verify_claims(self, claims):

@@ -63,9 +63,10 @@ from .serializers import (
     ConventionScheduleSerializer, ScheduleRunSerializer,
     CommonEventSerializer, ConventionEventRegistrationSerializer,
     EXCERPT_SOURCE_LENGTH, can_edit_game, can_edit_venue, can_manage_event, can_manage_run_registrations,
-    has_staff_rights, organized_events
+    get_display_name, has_staff_rights, organized_events
 )
 from .oidc import SESSION_PASSWORD_LOGIN
+from .vk_accounts import get_or_precreate, parse_vk_id
 from .filters import (
     TRUE_VALUES, bool_param, choice_param, choices_list_param, count_subquery, int_param, search_condition,
     search_filter, search_param
@@ -125,6 +126,46 @@ def current_user(request):
     })
 
 
+def found_user(user):
+    """Пользователь для поля выбора; is_pending — заведён заранее и ещё не входил"""
+    return {
+        'id': user.id,
+        'username': user.username,
+        'display_name': get_display_name(user),
+        'is_pending': hasattr(user, 'vk_account') and not hasattr(user, 'keycloak_identity'),
+    }
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def precreate_user(request):
+    """
+    Завести пользователя до его первого входа: {vk, first_name, last_name}. Войдя через
+    ВКонтакте с этим VK ID, он получит всё, что ему назначили. Если такой пользователь
+    уже есть — возвращает его (200 и created: false).
+    """
+    fields = {name: str(request.data.get(name) or '').strip() for name in ('vk', 'first_name', 'last_name')}
+    vk_id = parse_vk_id(fields['vk'])
+    errors = {}
+    if not fields['vk']:
+        errors['vk'] = ['Укажите VK ID или ссылку на профиль']
+    elif vk_id is None:
+        errors['vk'] = ['Нужен числовой ID: 123456 или vk.com/id123456. Короткое имя страницы не подходит']
+    if not fields['first_name']:
+        errors['first_name'] = ['Укажите имя']
+    for name in ('first_name', 'last_name'):
+        if len(fields[name]) > 150:
+            errors[name] = ['Не длиннее 150 символов']
+    if errors:
+        return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+
+    user, created = get_or_precreate(vk_id, fields['first_name'], fields['last_name'])
+    return Response(
+        {**found_user(user), 'created': created},
+        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+    )
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def search_users(request):
@@ -139,8 +180,11 @@ def search_users(request):
     
     User = get_user_model()
     
-    # Ищем по username, first_name и last_name; по email — только точное совпадение,
-    # чтобы адреса нельзя было перебирать по подстроке
+    vk_id = parse_vk_id(query)
+    by_vk = Q(vk_account__vk_id=vk_id) if vk_id is not None else Q()
+
+    # Ищем по username, first_name и last_name; по email и VK ID — только точное совпадение,
+    # чтобы их нельзя было перебирать по подстроке
     users = User.objects.annotate(
         full_name=Concat('first_name', Value(' '), 'last_name', output_field=CharField())
     ).filter(
@@ -148,19 +192,13 @@ def search_users(request):
         Q(first_name__icontains=query) |
         Q(last_name__icontains=query) |
         Q(email__iexact=query) |
-        Q(full_name__icontains=query)
-    ).distinct()[:10]
+        Q(full_name__icontains=query) |
+        by_vk
+    ).select_related('vk_account', 'keycloak_identity').distinct()[:10]
     
     results = []
     for user in users:
-        display_name = f'{user.first_name} {user.last_name}'.strip()
-        if not display_name:
-            display_name = user.username
-        result = {
-            'id': user.id,
-            'username': user.username,
-            'display_name': display_name,
-        }
+        result = found_user(user)
         # Email виден только staff
         if request.user.is_staff:
             result['email'] = user.email
@@ -800,7 +838,7 @@ ROOMS_EDIT_DENIED = 'Только создатель площадки или о�
 
 class VenueViewSet(viewsets.ModelViewSet):
     """API для площадок"""
-    queryset = Venue.objects.select_related('city', 'city__region').prefetch_related('rooms').all()
+    queryset = Venue.objects.select_related('city', 'city__region', 'created_by').prefetch_related('rooms').all()
     serializer_class = VenueSerializer
     pagination_class = StandardPagination
 
@@ -820,8 +858,9 @@ class VenueViewSet(viewsets.ModelViewSet):
                 raise PermissionDenied(VENUE_EDIT_DENIED)
 
     def perform_create(self, serializer):
-        """Создать площадку может любой вошедший; запоминаем создателя"""
-        serializer.save(created_by=self.request.user)
+        """Создать площадку может любой вошедший; запоминаем создателя (staff может указать другого)"""
+        owner = serializer.validated_data.get('created_by') or self.request.user
+        serializer.save(created_by=owner)
 
     def get_queryset(self):
         queryset = super().get_queryset()

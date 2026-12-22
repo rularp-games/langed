@@ -1,26 +1,34 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
-import { Search } from '@lucide/vue'
+import { Search, UserPlus } from '@lucide/vue'
 import { isAbortError } from '@/api/client'
 import { usersApi } from '@/api/users'
+import { useAuthStore } from '@/stores/auth'
+import { useToast } from '@/composables/useToast'
+import AppBadge from './ui/AppBadge.vue'
 import AppSpinner from './ui/AppSpinner.vue'
+import UserCreateDialog from './UserCreateDialog.vue'
 
 /**
  * Поиск и выбор пользователя (GET /api/users/search/, только для вошедших).
  * Стрелки — перемещение по списку, Enter — выбор, Esc — закрыть. После выбора поле очищается.
  *   <UserPicker label="Добавить автора" :exclude="game.creators.map((c) => c.id)" @select="add" />
+ * Администратору последним пунктом предлагается завести человека, которого ещё нет на портале.
  * Событие select: {id, username, displayName, email|null} — username нужен для add_* в API.
  */
 const props = defineProps({
   /** Подпись поля для экранных дикторов. */
   label: { type: String, required: true },
-  placeholder: { type: String, default: 'Имя, фамилия или логин' },
+  placeholder: { type: String, default: 'Имя, фамилия или ссылка ВКонтакте' },
   /** id пользователей, которых не предлагать (уже добавленные). */
   exclude: { type: Array, default: () => [] },
   disabled: Boolean,
   debounce: { type: Number, default: 250 },
 })
 const emit = defineEmits(['select'])
+
+const auth = useAuthStore()
+const toast = useToast()
 
 const listId = `users-${useId()}`
 const query = ref('')
@@ -34,6 +42,9 @@ let timer = null
 let controller = null
 
 const options = computed(() => results.value.filter((user) => !props.exclude.includes(user.id)))
+// Пункт «Завести пользователя» идёт за найденными и выбирается с клавиатуры так же, как они.
+const canCreate = computed(() => Boolean(auth.user?.isStaff) && !loading.value && !failed.value)
+const count = computed(() => options.value.length + (canCreate.value ? 1 : 0))
 const tooShort = computed(() => query.value.trim().length < 2)
 
 async function search() {
@@ -76,18 +87,44 @@ function choose(user) {
   input.value?.focus()
 }
 
+// --- Новый пользователь ---
+const createOpen = ref(false)
+const createQuery = ref('')
+
+function openCreate() {
+  createQuery.value = query.value.trim()
+  open.value = false
+  createOpen.value = true
+}
+
+function onCreated(user) {
+  if (props.exclude.includes(user.id)) {
+    toast.info(`${user.displayName} уже в списке`)
+    return
+  }
+  toast.success(
+    user.created
+      ? `${user.displayName}: пользователь заведён, владение перейдёт к нему при входе через VK ID`
+      : `${user.displayName} уже есть на портале`,
+  )
+  choose(user)
+}
+
 function onKeydown(event) {
-  const count = options.value.length
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     open.value = true
-    if (!count) return
+    if (!count.value) return
     const step = event.key === 'ArrowDown' ? 1 : -1
-    active.value = (active.value + step + count) % count
+    active.value = (active.value + step + count.value) % count.value
   } else if (event.key === 'Enter') {
-    if (open.value && active.value >= 0 && options.value[active.value]) {
+    if (!open.value || tooShort.value || active.value < 0) return
+    if (options.value[active.value]) {
       event.preventDefault()
       choose(options.value[active.value])
+    } else if (canCreate.value && active.value === options.value.length) {
+      event.preventDefault()
+      openCreate()
     }
   } else if (event.key === 'Escape' && open.value) {
     // Не даём Esc закрыть диалог, в котором стоит поле.
@@ -96,6 +133,12 @@ function onKeydown(event) {
     open.value = false
   }
 }
+
+const notFoundText = computed(() =>
+  auth.user?.isStaff
+    ? 'Никого не нашли'
+    : 'Никого не нашли. Человек должен хотя бы раз войти на портал — или попросите администратора завести его.',
+)
 
 function onBlur() {
   // Клик по варианту обрабатывается на mousedown, поэтому закрывать можно сразу.
@@ -148,13 +191,29 @@ defineExpose({ focus: () => input.value?.focus() })
           @mousemove="active = index"
         >
           <span class="picker__name">{{ user.displayName }}</span>
-          <span v-if="user.username && user.username !== user.displayName" class="picker__username">{{ user.username }}</span>
+          <AppBadge v-if="user.isPending" class="picker__pending">ещё не входил</AppBadge>
+          <span v-else-if="user.username && user.username !== user.displayName" class="picker__username">{{ user.username }}</span>
+        </li>
+        <li
+          v-if="canCreate"
+          :id="`${listId}-${options.length}`"
+          role="option"
+          class="picker__option picker__option--create"
+          :class="{ 'is-active': active === options.length }"
+          :aria-selected="active === options.length"
+          @mousedown.prevent="openCreate"
+          @mousemove="active = options.length"
+        >
+          <UserPlus :size="16" aria-hidden="true" />
+          <span class="picker__name">Завести пользователя по VK ID</span>
         </li>
       </ul>
       <p v-if="!options.length" class="picker__status" role="status">
-        {{ failed ? 'Не удалось выполнить поиск' : loading ? 'Ищем…' : 'Никого не нашли' }}
+        {{ failed ? 'Не удалось выполнить поиск' : loading ? 'Ищем…' : notFoundText }}
       </p>
     </div>
+
+    <UserCreateDialog v-if="auth.user?.isStaff" v-model:open="createOpen" :query="createQuery" @created="onCreated" />
   </div>
 </template>
 
@@ -207,6 +266,16 @@ defineExpose({ focus: () => input.value?.focus() })
 }
 .picker__option.is-active {
   background: var(--surface-hover);
+}
+.picker__option--create {
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  color: var(--accent-text);
+  font-weight: 550;
+}
+.picker__pending {
+  flex: none;
 }
 .picker__name {
   min-width: 0;

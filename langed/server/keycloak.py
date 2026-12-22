@@ -216,6 +216,41 @@ def find_user_id_by_email(email, token=None):
     return None
 
 
+def _admin_list(path, token, params=None):
+    """GET Admin REST API, который отвечает списком; 404 — пустой список"""
+    response = _admin_request('GET', path, token=token, params=params)
+    if response.status_code == 404:
+        return []
+    if response.status_code != 200:
+        logger.error('Keycloak admin list failed: %s: HTTP %s', path, response.status_code)
+        raise KeycloakUnavailable(f'HTTP {response.status_code}')
+    try:
+        data = response.json()
+    except ValueError:
+        data = []
+    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+
+def federated_user_id(user_id, idp_alias, token=None):
+    """ID пользователя у внешнего провайдера (например, VK ID) или None, если тот не привязан"""
+    token = token or service_token()
+    for identity in _admin_list(f'/users/{user_id}/federated-identity', token):
+        if identity.get('identityProvider') == idp_alias:
+            return identity.get('userId')
+    return None
+
+
+def find_user_id_by_idp(idp_alias, idp_user_id):
+    """ID пользователя Keycloak, к которому привязан пользователь внешнего провайдера, или None"""
+    token = service_token()
+    for user in _admin_list('/users', token, {'idpAlias': idp_alias, 'idpUserId': idp_user_id, 'max': 2}):
+        user_id = user.get('id')
+        # Незнакомые параметры поиска Keycloak молча пропускает и отдаёт чужих — перепроверяем
+        if user_id and federated_user_id(user_id, idp_alias, token=token) == idp_user_id:
+            return user_id
+    return None
+
+
 def send_actions_email(user_id, actions, token=None):
     """
     Отправляет пользователю письмо со ссылкой на выполнение действий
