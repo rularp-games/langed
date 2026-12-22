@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { CalendarDays, MapPin, Ticket, UserRound } from '@lucide/vue'
 import { formatDateTime, formatDuration } from '@/utils/datetime'
-import { runAvailability, runSeatsLabel } from '@/utils/registration'
+import { pendingLabel, runAvailability, runSeatsLabel } from '@/utils/registration'
 import AppBadge from './ui/AppBadge.vue'
 import AppCard from './ui/AppCard.vue'
 import PosterImage from './PosterImage.vue'
@@ -32,6 +32,8 @@ const place = computed(() => {
 const masters = computed(() => props.run.masters.map((master) => master.displayName).join(', '))
 const availability = computed(() => runAvailability(props.run))
 const seats = computed(() => (availability.value.key === 'past' ? '' : runSeatsLabel(props.run)))
+// Только тем, кто отвечает на заявки: игрокам эта цифра ни к чему.
+const pending = computed(() => (props.run.canManageRegistrations && availability.value.key !== 'past' ? pendingLabel(props.run.pendingRegistrationsCount) : ''))
 </script>
 
 <template>
@@ -61,6 +63,7 @@ const seats = computed(() => (availability.value.key === 'past' ? '' : runSeatsL
       </ul>
       <div class="run-card__status">
         <RegistrationStatusBadge v-if="run.myRegistration" :status="run.myRegistration.status" mine />
+        <AppBadge v-if="pending" tone="warning">{{ pending }}</AppBadge>
         <AppBadge :tone="availability.tone">{{ availability.label }}</AppBadge>
         <span v-if="seats" class="run-card__seats">{{ seats }}</span>
       </div>

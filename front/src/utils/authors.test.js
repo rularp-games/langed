@@ -8,6 +8,7 @@ import {
   groupEditions,
   hasConventionHosts,
   isSamePlace,
+  mergeAuthors,
   parseAuthorsText,
   parsePerson,
   shortNames,
@@ -186,5 +187,16 @@ describe('подпись на карточке', () => {
 
   it('текст не по формату — без ссылок', () => {
     assert.equal(gameAuthorsShort({ creators: [], authorsText: 'Анна (vk.com/anna)\nИван' }), 'Анна, Иван')
+  })
+})
+
+it('mergeAuthors: привязанный автор показывается один раз и сохраняет ссылку', () => {
+  const merged = mergeAuthors(
+    [{ id: 1, displayName: 'Алёна Ким' }, { id: 2, displayName: 'Пётр' }],
+    [{ name: 'Алена  Ким', href: 'https://vk.com/id1' }, { name: 'Иван', href: null }],
+  )
+  assert.deepEqual(merged, {
+    creators: [{ id: 1, displayName: 'Алёна Ким', href: 'https://vk.com/id1' }, { id: 2, displayName: 'Пётр', href: '' }],
+    authors: [{ name: 'Иван', href: null }],
   })
 })

@@ -137,6 +137,20 @@ export function uniquePeople(people) {
   return result
 }
 
+/**
+ * Авторы-пользователи и авторы текстом без повторов: одно имя показывается один раз, а ссылка
+ * из текста переходит к пользователю.
+ * @returns {{creators: object[], authors: {name, href}[]}}
+ */
+export function mergeAuthors(creators, authors) {
+  const byName = new Map(authors.map((author) => [nameKey(author.name), author]))
+  const names = new Set(creators.map((creator) => nameKey(creator.displayName)))
+  return {
+    creators: creators.map((creator) => ({ ...creator, href: byName.get(nameKey(creator.displayName))?.href ?? '' })),
+    authors: authors.filter((author) => !names.has(nameKey(author.name))),
+  }
+}
+
 /** Ключ состава людей — чтобы склеить выпуски с одними и теми же ведущими. */
 const peopleKey = (people) =>
   people

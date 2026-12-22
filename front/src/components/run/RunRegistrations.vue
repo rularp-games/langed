@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { Check, Clock, X } from '@lucide/vue'
 import { runsApi } from '@/api/runs'
 import { useToast } from '@/composables/useToast'
+import { useInboxStore } from '@/stores/inbox'
 import { formatTimestamp } from '@/utils/datetime'
 import { ROLE_PREFERENCES, registrationStatusMeta } from '@/utils/registration'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
@@ -21,6 +22,7 @@ const props = defineProps({
 const emit = defineEmits(['update'])
 
 const toast = useToast()
+const inbox = useInboxStore()
 
 const STATUS_ORDER = ['pending', 'confirmed', 'waitlist', 'rejected', 'cancelled']
 const ACTIONS = [
@@ -52,12 +54,15 @@ const hasRoles = computed(() => {
   const game = props.run.game
   return Boolean(game && (game.femaleRolesMax || game.femaleRolesMin || game.maleRolesMax || game.maleRolesMin))
 })
-const showRole = computed(() => hasRoles.value || registrations.value.some((item) => item.rolePreference !== 'any'))
-const showTechnician = computed(
-  () => Number(props.run.game?.technicians) > 0 || registrations.value.some((item) => item.isTechnician),
+const showRole = computed(
+  () => hasRoles.value || registrations.value.some((item) => item.rolePreference !== 'any' || item.isTechnician),
 )
 
-const roleLabel = (value) => ROLE_PREFERENCES.find((option) => option.value === value)?.label ?? value
+/** «Женская», «Игротехник»; игротехнику предпочтение роли не нужно. */
+const roleLabel = (item) =>
+  item.isTechnician
+    ? 'Игротехник'
+    : (ROLE_PREFERENCES.find((option) => option.value === item.rolePreference)?.label ?? item.rolePreference)
 const actionsFor = (registration) => ACTIONS.filter((action) => action.status !== registration.status)
 
 /** `${id}:${status}` заявки, статус которой сейчас меняется. */
@@ -69,6 +74,7 @@ async function setStatus(registration, action) {
   try {
     const { run } = await runsApi.updateRegistration(props.run.id, registration.id, action.status)
     emit('update', run)
+    inbox.refresh()
     toast.success(`${action.done}: ${registration.user.displayName}`)
   } catch (err) {
     toast.apiError(err, 'Не удалось изменить статус заявки')
@@ -81,7 +87,7 @@ async function setStatus(registration, action) {
 <template>
   <section class="regs" aria-labelledby="run-registrations-title">
     <div class="regs__head">
-      <h2 id="run-registrations-title">Заявки</h2>
+      <h2 id="run-registrations-title" class="regs__title">Заявки</h2>
       <ul v-if="counters.length" class="regs__counters" aria-label="Заявки по статусам">
         <li v-for="item in counters" :key="item.status">
           <AppBadge :tone="item.tone">{{ item.label }}: {{ item.count }}</AppBadge>
@@ -97,24 +103,21 @@ async function setStatus(registration, action) {
           <tr>
             <th scope="col">Игрок</th>
             <th v-if="showRole" scope="col">Роль</th>
-            <th v-if="showTechnician" scope="col">Игротехник</th>
             <th scope="col">Комментарий</th>
-            <th scope="col">Подана</th>
             <th scope="col">Статус</th>
             <th scope="col"><span class="visually-hidden">Действия</span></th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="registration in registrations" :key="registration.id">
-            <th scope="row" class="regs__name">{{ registration.user.displayName }}</th>
-            <td v-if="showRole" data-label="Роль">{{ roleLabel(registration.rolePreference) }}</td>
-            <td v-if="showTechnician" data-label="Игротехник" :class="{ 'regs__cell--empty': !registration.isTechnician }">
-              {{ registration.isTechnician ? 'Да' : '—' }}
-            </td>
+            <th scope="row" class="regs__name">
+              {{ registration.user.displayName }}
+              <span class="regs__date">{{ formatTimestamp(registration.createdAt) }}</span>
+            </th>
+            <td v-if="showRole" data-label="Роль">{{ roleLabel(registration) }}</td>
             <td data-label="Комментарий" class="regs__comment" :class="{ 'regs__cell--empty': !registration.comment }">
               {{ registration.comment || '—' }}
             </td>
-            <td data-label="Подана" class="regs__date">{{ formatTimestamp(registration.createdAt) }}</td>
             <td data-label="Статус" class="regs__status">
               <RegistrationStatusBadge :status="registration.status" />
             </td>
@@ -188,21 +191,28 @@ async function setStatus(registration, action) {
 .regs__table tbody tr + tr > * {
   border-top: 1px solid var(--border);
 }
+/* Шапка сайта закреплена: по ссылке «Ответить на заявки» заголовок не должен уехать под неё. */
+.regs__title {
+  scroll-margin-top: calc(var(--header-height) + var(--space-6));
+}
 .regs__name {
+  min-width: 11rem;
   font-weight: 600;
 }
 .regs__comment {
-  min-width: 12rem;
+  min-width: 10rem;
   max-width: 28rem;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.regs__date,
 .regs__status {
   white-space: nowrap;
 }
 .regs__date {
+  display: block;
   color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .regs__cell--empty {
@@ -215,8 +225,8 @@ async function setStatus(registration, action) {
   margin-left: var(--space-1);
 }
 
-/* Телефон: каждая заявка — карточка, подписи столбцов — перед значениями. */
-@media (max-width: 859px) {
+/* Телефон и планшет: каждая заявка — карточка, подписи столбцов — перед значениями. */
+@media (max-width: 1179px) {
   .regs__scroll {
     overflow: visible;
     border: 0;
@@ -266,9 +276,12 @@ async function setStatus(registration, action) {
     min-width: 0;
     max-width: none;
   }
-  .regs__date,
   .regs__status {
     white-space: normal;
+  }
+  .regs__table .regs__name {
+    flex-direction: column;
+    gap: 0;
   }
   .regs__cell--empty {
     display: none !important;

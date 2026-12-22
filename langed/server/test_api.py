@@ -398,7 +398,7 @@ class RunListTests(ApiTestCase):
             'id', 'game', 'masters', 'date', 'date_local', 'duration',
             'city', 'city_id', 'city_timezone', 'rooms', 'venue_name',
             'convention_event', 'convention_name', 'max_players', 'registration_open',
-            'registered_count', 'available_slots', 'is_full',
+            'registered_count', 'confirmed_count', 'pending_registrations_count', 'available_slots', 'is_full',
             'current_user_registration', 'effective_max_players',
             'can_edit', 'can_manage_registrations',
         })

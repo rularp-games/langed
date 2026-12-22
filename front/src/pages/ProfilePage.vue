@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { KeyRound, Pencil } from '@lucide/vue'
 import { useQueryParam } from '@/composables/useQueryParam'
 import { useAuthStore } from '@/stores/auth'
+import { useInboxStore } from '@/stores/inbox'
 import ProfileEvents from '@/components/profile/ProfileEvents.vue'
 import ProfileGames from '@/components/profile/ProfileGames.vue'
 import ProfileNameDialog from '@/components/profile/ProfileNameDialog.vue'
@@ -14,22 +15,26 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppTabs from '@/components/ui/AppTabs.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 
-const TABS = [
-  { value: 'runs', label: 'Мои записи' },
-  { value: 'events', label: 'Мои конвенты' },
-  { value: 'games', label: 'Мои игры' },
-]
 const TIME_OPTIONS = [
   { value: 'upcoming', label: 'Предстоящие' },
   { value: 'past', label: 'Прошедшие' },
 ]
 
 const auth = useAuthStore()
+const inbox = useInboxStore()
+
+// Число у вкладки — заявки, которые ждут моего ответа.
+const tabs = computed(() => [
+  { value: 'runs', label: 'Мои записи' },
+  { value: 'master', label: 'Я веду', count: inbox.runs || null },
+  { value: 'events', label: 'Мои конвенты', count: inbox.events || null },
+  { value: 'games', label: 'Мои игры' },
+])
 
 // Вкладка и период живут в адресной строке: /profile?tab=events&time=past
 const tabParam = useQueryParam('tab', { default: 'runs', resets: ['page'] })
 const tab = computed({
-  get: () => (TABS.some((item) => item.value === tabParam.value) ? tabParam.value : 'runs'),
+  get: () => (tabs.value.some((item) => item.value === tabParam.value) ? tabParam.value : 'runs'),
   set: (value) => (tabParam.value = value),
 })
 const timeParam = useQueryParam('time', { default: 'upcoming', replace: true, resets: ['page'] })
@@ -74,12 +79,13 @@ const passwordDialogOpen = ref(false)
     </header>
 
     <div class="profile__bar">
-      <AppTabs v-model="tab" :tabs="TABS" label="Разделы профиля" class="profile__tabs" />
+      <AppTabs v-model="tab" :tabs="tabs" label="Разделы профиля" class="profile__tabs" />
       <SegmentedControl v-if="tab !== 'games'" v-model="time" :options="TIME_OPTIONS" label="Период" size="sm" />
     </div>
 
-    <div class="profile__panel" role="tabpanel" :aria-label="TABS.find((item) => item.value === tab).label">
-      <ProfileRuns v-if="tab === 'runs'" :time="time" />
+    <div class="profile__panel" role="tabpanel" :aria-label="tabs.find((item) => item.value === tab).label">
+      <ProfileRuns v-if="tab === 'runs'" key="player" role="player" :time="time" />
+      <ProfileRuns v-else-if="tab === 'master'" key="master" role="master" :time="time" />
       <ProfileEvents v-else-if="tab === 'events'" :time="time" />
       <ProfileGames v-else />
     </div>

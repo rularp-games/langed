@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { CalendarDays, Dices, MapPin } from '@lucide/vue'
 import { formatDateRange } from '@/utils/datetime'
 import { plural } from '@/utils/format'
-import { eventAvailability, eventSeatsLabel } from '@/utils/registration'
+import { eventAvailability, eventSeatsLabel, pendingLabel } from '@/utils/registration'
 import AppBadge from './ui/AppBadge.vue'
 import AppCard from './ui/AppCard.vue'
 import RegistrationStatusBadge from './RegistrationStatusBadge.vue'
@@ -25,6 +25,8 @@ const runs = computed(() => {
 })
 const availability = computed(() => eventAvailability(props.event))
 const seats = computed(() => (availability.value.key === 'open' ? eventSeatsLabel(props.event) : ''))
+// Только тем, кто отвечает на заявки: игрокам эта цифра ни к чему.
+const pending = computed(() => (props.event.canEdit && availability.value.key !== 'past' ? pendingLabel(props.event.pendingRegistrationsCount) : ''))
 </script>
 
 <template>
@@ -46,6 +48,7 @@ const seats = computed(() => (availability.value.key === 'open' ? eventSeatsLabe
     </ul>
     <div class="event-card__status">
       <RegistrationStatusBadge v-if="event.myRegistration" :status="event.myRegistration.status" mine />
+      <AppBadge v-if="pending" tone="warning">{{ pending }}</AppBadge>
       <AppBadge :tone="availability.tone">{{ availability.label }}</AppBadge>
       <span v-if="seats" class="event-card__seats">{{ seats }}</span>
     </div>

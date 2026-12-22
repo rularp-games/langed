@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     GameViewSet, RunViewSet, ConventionViewSet, ConventionEventViewSet,
     CityViewSet, ConventionLinkViewSet, VenueViewSet, RoomViewSet, 
-    auth_urls, client_config, precreate_user, search_users
+    auth_urls, client_config, pending_registrations, precreate_user, search_users
 )
 from .auth_api import (
     CurrentUserView, ProvidersView, LoginView, RegisterView, PasswordResetView, PasswordChangeView, LogoutView
@@ -30,6 +30,7 @@ urlpatterns = [
     path('auth/password-reset/', PasswordResetView.as_view(), name='auth-password-reset'),
     path('auth/password-change/', PasswordChangeView.as_view(), name='auth-password-change'),
     path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
+    path('pending-registrations/', pending_registrations, name='pending-registrations'),
     path('users/search/', search_users, name='search-users'),
     path('users/precreate/', precreate_user, name='precreate-user'),
 ]
