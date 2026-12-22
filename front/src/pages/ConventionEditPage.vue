@@ -8,6 +8,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import ConventionLinksEditor from '@/components/convention/ConventionLinksEditor.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -46,6 +47,7 @@ const { errors, validate, recheck } = useFormErrors(form, { check })
 const formError = ref('')
 const saving = ref(false)
 const formEl = ref(null)
+const unsaved = useUnsavedChanges(() => form)
 
 // Форму заполняем один раз: повторная загрузка (вход/выход) не должна стирать введённое.
 let filledFor = null
@@ -57,6 +59,7 @@ watch(
     if (filledFor === value.id) return
     filledFor = value.id
     Object.assign(form, { name: value.name, description: value.description })
+    unsaved.reset()
   },
   { immediate: true },
 )
@@ -85,10 +88,12 @@ async function submit() {
   try {
     if (isEdit.value) {
       const saved = await conventionsApi.update(props.id, data)
+      unsaved.release()
       toast.success('Конвент сохранён')
       router.push({ name: 'convention', params: { id: saved.id } })
     } else {
       const saved = await conventionsApi.create(data)
+      unsaved.release()
       toast.success('Конвент создан. Теперь можно добавить ссылки.')
       // Остаёмся в редакторе: ссылки доступны только у сохранённого конвента.
       router.replace({ name: 'convention-edit', params: { id: saved.id } })

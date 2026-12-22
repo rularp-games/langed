@@ -14,6 +14,8 @@ import { useCitiesStore } from '@/stores/cities'
 import { formatDate, formatDateRange, formatDuration, fromDateTimeInput, isDatePast, toDateTimeInput } from '@/utils/datetime'
 import CitySelect from '@/components/CitySelect.vue'
 import GamePicker from '@/components/GamePicker.vue'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import VenueQuickDialog from '@/components/venue/VenueQuickDialog.vue'
 import CityDialog from '@/components/venue/CityDialog.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -42,6 +44,9 @@ const queryId = (name) => {
   return value && /^\d+$/.test(value) ? value : null
 }
 
+// Из чего открыта форма: другой прогон или другие ?game/?event/?copy — это уже другая форма.
+const source = computed(() => props.id ?? ['new', queryId('game'), queryId('event'), queryId('copy')].join(':'))
+
 /**
  * Исходные данные формы: при редактировании — прогон и его проведение; при создании —
  * игра из ?game=<id> и проведение из ?event=<id> (если переданы и доступны), а с ?copy=<id> —
@@ -69,7 +74,7 @@ const { data: initial, error, reload } = useAsyncData(
     const allowed = event?.canEdit ? event : null
     return { run: null, copy, game: copy?.game ?? game, event: allowed, eventDenied: Boolean(event) && !allowed }
   },
-  { watch: () => props.id },
+  { watch: source },
 )
 
 const run = computed(() => initial.value?.run ?? null)
@@ -98,25 +103,31 @@ const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
 const formError = ref('')
 const saving = ref(false)
 const formEl = ref(null)
+const unsaved = useUnsavedChanges(() => form)
 
+// Форму заполняем один раз: повторная загрузка (вход/выход) не должна стирать введённое.
+let filledFor = null
 watch(
   initial,
   (value) => {
     if (!value) return
-    const source = value.run ?? value.copy
+    if (filledFor === source.value) return
+    filledFor = source.value
+    const template = value.run ?? value.copy
     Object.assign(form, {
       game: value.game ?? null,
-      cityId: source?.cityId ?? value.event?.city?.id ?? '',
+      cityId: template?.cityId ?? value.event?.city?.id ?? '',
       date: value.run ? toDateTimeInput(value.run.dateLocal) : '',
-      duration: source?.duration ?? 180,
-      venueId: source?.rooms[0]?.venueId ?? value.event?.venue?.id ?? '',
-      roomIds: source ? source.rooms.map((room) => room.id) : [],
-      maxPlayers: source?.maxPlayers ?? '',
+      duration: template?.duration ?? 180,
+      venueId: template?.rooms[0]?.venueId ?? value.event?.venue?.id ?? '',
+      roomIds: template ? template.rooms.map((room) => room.id) : [],
+      maxPlayers: template?.maxPlayers ?? '',
       registrationOpen: value.run ? value.run.registrationOpen : true,
     })
     resetErrors()
     formError.value = ''
     citiesStore.load().catch(() => {})
+    unsaved.reset()
   },
   { immediate: true },
 )
@@ -132,7 +143,7 @@ function onCityChange() {
 }
 
 // --- Площадка и помещения ---
-const { data: venues, loading: venuesLoading } = useAsyncData(
+const { data: venues, loading: venuesLoading, reload: reloadVenues } = useAsyncData(
   async (signal) => (form.cityId ? (await venuesApi.list({ city: form.cityId, pageSize: 100 }, { signal })).items : []),
   { watch: () => form.cityId, reloadOnAuthChange: false },
 )
@@ -143,6 +154,18 @@ const venueLocked = computed(() => Boolean(event.value?.venue) && form.venueId =
 
 function onVenueChange() {
   form.roomIds = []
+}
+
+const venueDialog = ref(false)
+
+async function onVenueCreated(created) {
+  await reloadVenues()
+  // Пока список обновлялся, мастер мог выбрать другой город — туда эта площадка не относится.
+  if (Number(form.cityId) !== created.city?.id) return
+  if (!venues.value?.some((item) => item.id === created.id)) venues.value = [...(venues.value ?? []), created]
+  form.venueId = created.id
+  form.roomIds = created.rooms.map((room) => room.id)
+  toast.success(`Площадка «${created.name}» добавлена`)
 }
 
 // --- Дата ---
@@ -239,6 +262,7 @@ async function submit() {
   try {
     const saved = isEdit.value ? await runsApi.update(props.id, payload) : await runsApi.create(payload)
     toast.success(isEdit.value ? 'Прогон сохранён' : 'Прогон добавлен')
+    unsaved.release()
     // Прогон уже создан: неудача с мастером не должна вернуть в форму и привести ко второму прогону.
     const added = await Promise.allSettled(copiedMasters.value.map((master) => runsApi.addMaster(saved.id, master.id)))
     if (added.some((result) => result.status === 'rejected')) {
@@ -314,7 +338,7 @@ async function submit() {
         </FormField>
 
         <FormField label="Игра" required :error="errors.game">
-          <GamePicker v-model="form.game" label="Игра" required />
+          <GamePicker v-model="form.game" label="Игра" required creatable />
         </FormField>
 
         <FormField
@@ -350,10 +374,13 @@ async function submit() {
             venueLocked
               ? 'Площадка определяется проведением конвента.'
               : !venuesLoading && !venueOptions.length
-                ? 'В этом городе площадок пока нет — добавить их можно в разделе «Площадки».'
+                ? 'В этом городе площадок пока нет.'
                 : ''
           "
         >
+          <template v-if="!venueLocked" #labelAside>
+            <button type="button" class="run-form__link" @click="venueDialog = true">Добавить площадку</button>
+          </template>
           <AppSelect
             v-model="form.venueId"
             :options="venueOptions"
@@ -405,6 +432,7 @@ async function submit() {
       </form>
     </template>
 
+    <VenueQuickDialog v-if="form.cityId" v-model:open="venueDialog" :city-id="form.cityId" :city-name="cityName" @created="onVenueCreated" />
     <CityDialog v-model:open="cityDialog" @created="onCityCreated" />
   </div>
 </template>

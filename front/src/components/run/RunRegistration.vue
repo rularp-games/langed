@@ -7,11 +7,13 @@ import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { ROLE_PREFERENCES, isRunOver, pendingLabel, runAvailability, runSeatsLabel } from '@/utils/registration'
 import { plural } from '@/utils/format'
+import MyContact from '@/components/MyContact.vue'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppCheckbox from '@/components/ui/AppCheckbox.vue'
+import AppInput from '@/components/ui/AppInput.vue'
 import AppTextarea from '@/components/ui/AppTextarea.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -57,10 +59,16 @@ const pending = computed(() =>
 )
 
 const formOpen = ref(false)
-const form = reactive({ rolePreference: 'any', isTechnician: false, comment: '' })
+const form = reactive({ rolePreference: 'any', isTechnician: false, comment: '', contact: '' })
 const submitting = ref(false)
 const cancelling = ref(false)
 const failure = ref('')
+
+// Черновик принадлежит тому, кто его вводил: следующему вошедшему чужой контакт не показываем.
+watch(
+  () => auth.user?.id ?? null,
+  () => Object.assign(form, { rolePreference: 'any', isTechnician: false, comment: '', contact: '' }),
+)
 
 // Вход, выход и запись меняют состояние блока — закрываем форму и убираем прежнюю ошибку.
 watch(
@@ -100,7 +108,9 @@ function openForm() {
   requireAuth(
     () => {
       // После входа прогон перезагружается: могло оказаться, что заявка уже есть или это мастер.
-      if (!mine.value && !isMaster.value) formOpen.value = true
+      if (mine.value || isMaster.value) return
+      form.contact ||= auth.user?.last_contact ?? ''
+      formOpen.value = true
     },
     { reason: 'Войдите, чтобы записаться на игру.' },
   )
@@ -115,18 +125,25 @@ async function submit() {
       rolePreference: asksRole.value ? form.rolePreference : 'any',
       isTechnician: asksTechnician.value && form.isTechnician,
       comment: form.comment.trim(),
+      contact: form.contact.trim(),
     })
     emit('update', run)
     toast.success(
       registration.status === 'waitlist' ? 'Вы записаны в лист ожидания' : 'Заявка отправлена мастеру',
     )
-    Object.assign(form, { rolePreference: 'any', isTechnician: false, comment: '' })
+    Object.assign(form, { rolePreference: 'any', isTechnician: false, comment: '', contact: '' })
+    auth.refresh() // контакт запомнится для следующей заявки
   } catch (err) {
     failure.value = err.detail || 'Не удалось записаться. Попробуйте ещё раз.'
     failureAboutEvent.value = Boolean(props.run.eventId) && err.code === 'event_registration_required'
   } finally {
     submitting.value = false
   }
+}
+
+async function saveContact(contact) {
+  await runsApi.setMyContact(props.run.id, contact)
+  emit('update', { ...props.run, myRegistration: { ...mine.value, contact } })
 }
 
 async function cancel() {
@@ -193,6 +210,7 @@ async function cancel() {
           <dd class="prose">{{ mine.comment }}</dd>
         </div>
       </dl>
+      <MyContact v-if="!over" :contact="mine.contact" audience="мастера и организаторы" :save="saveContact" />
       <AppButton v-if="!over" :loading="cancelling" block @click="cancel">
         {{ removable ? 'Удалить заявку' : 'Отменить запись' }}
       </AppButton>
@@ -233,6 +251,9 @@ async function cancel() {
         <AppCheckbox v-if="asksTechnician" v-model="form.isTechnician">Хочу быть игротехником</AppCheckbox>
         <FormField label="Комментарий для мастера" hint="Необязательно">
           <AppTextarea v-model="form.comment" rows="2" maxlength="1000" />
+        </FormField>
+        <FormField label="Как с вами связаться" hint="ВКонтакте, Telegram, почта или телефон. Необязательно, увидят только мастера и организаторы.">
+          <AppInput v-model="form.contact" maxlength="200" autocomplete="off" />
         </FormField>
         <div class="signup__buttons">
           <AppButton type="submit" variant="primary" :loading="submitting">

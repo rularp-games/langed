@@ -1,12 +1,13 @@
 <script setup>
 import { computed, inject, nextTick, onBeforeUnmount, ref, useId } from 'vue'
-import { Search } from '@lucide/vue'
+import { Plus, Search } from '@lucide/vue'
 import { isAbortError } from '@/api/client'
 import { gamesApi } from '@/api/games'
 import { formatRange } from '@/utils/format'
 import { playersLabel } from '@/utils/game'
 import AppButton from './ui/AppButton.vue'
 import AppSpinner from './ui/AppSpinner.vue'
+import GameQuickDialog from './game/GameQuickDialog.vue'
 
 /**
  * Выбор игры поиском по каталогу (игры пагинированы, поэтому списка целиком нет).
@@ -20,6 +21,8 @@ import AppSpinner from './ui/AppSpinner.vue'
  * валидации форма ставит фокус в поле программно, и список не должен закрывать сообщение.
  */
 const props = defineProps({
+  /** Предлагать добавить игру, если её нет в каталоге (только вошедшим). */
+  creatable: Boolean,
   /** Подпись для экранных дикторов (если поле стоит вне FormField). */
   label: { type: String, default: 'Игра' },
   modelValue: { type: Object, default: null },
@@ -41,6 +44,10 @@ const searched = ref(false)
 const active = ref(-1)
 const input = ref(null)
 const change = ref(null)
+// «Добавить игру» — последний пункт списка, выбирается и с клавиатуры.
+const canCreate = computed(() => props.creatable && searched.value && !loading.value && !failed.value)
+const createOpen = ref(false)
+const createName = ref('')
 let timer = null
 let controller = null
 
@@ -89,6 +96,12 @@ function choose(game) {
   nextTick(() => change.value?.$el?.focus())
 }
 
+function openCreate() {
+  createName.value = query.value.trim()
+  open.value = false
+  createOpen.value = true
+}
+
 function reset() {
   emit('update:modelValue', null)
   results.value = []
@@ -100,7 +113,7 @@ function reset() {
 }
 
 function onKeydown(event) {
-  const count = results.value.length
+  const count = results.value.length + (canCreate.value ? 1 : 0)
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     show()
@@ -110,7 +123,9 @@ function onKeydown(event) {
   } else if (event.key === 'Enter') {
     // Enter в поле поиска никогда не отправляет форму: игра ещё не выбрана.
     event.preventDefault()
-    if (open.value && active.value >= 0 && results.value[active.value]) choose(results.value[active.value])
+    if (!open.value || active.value < 0) return
+    if (results.value[active.value]) choose(results.value[active.value])
+    else if (canCreate.value && active.value === results.value.length) openCreate()
   } else if (event.key === 'Escape' && open.value) {
     // Не даём Esc закрыть диалог, в котором стоит поле.
     event.preventDefault()
@@ -193,11 +208,26 @@ defineExpose({ focus: () => (props.modelValue ? change.value?.$el?.focus() : inp
           <span class="game-picker__name">{{ game.name }}</span>
           <span v-if="players(game)" class="game-picker__meta">{{ playersLabel(game.playersMin, game.playersMax) }}</span>
         </li>
+        <li
+          v-if="canCreate"
+          :id="`${listId}-${results.length}`"
+          role="option"
+          class="game-picker__option game-picker__option--create"
+          :class="{ 'is-active': active === results.length }"
+          :aria-selected="active === results.length"
+          @mousedown.prevent="openCreate"
+          @mousemove="active = results.length"
+        >
+          <Plus :size="16" aria-hidden="true" />
+          <span class="game-picker__name">{{ query.trim() ? `Добавить игру «${query.trim()}»` : 'Добавить новую игру' }}</span>
+        </li>
       </ul>
       <p v-if="!results.length" class="game-picker__status" role="status">
         {{ failed ? 'Не удалось выполнить поиск' : loading || !searched ? 'Ищем…' : 'Игр не нашли' }}
       </p>
     </div>
+
+    <GameQuickDialog v-if="creatable" v-model:open="createOpen" :name="createName" @created="choose" />
   </div>
 </template>
 
@@ -277,6 +307,13 @@ defineExpose({ focus: () => (props.modelValue ? change.value?.$el?.focus() : inp
 }
 .game-picker__option.is-active {
   background: var(--surface-hover);
+}
+.game-picker__option--create {
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  color: var(--accent-text);
+  font-weight: 550;
 }
 .game-picker__name {
   min-width: 0;

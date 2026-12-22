@@ -8,6 +8,7 @@ import { useToast } from '@/composables/useToast'
 import { useInboxStore } from '@/stores/inbox'
 import { formatTimestamp } from '@/utils/datetime'
 import { ROLE_PREFERENCES, isRunOver, registrationStatusMeta, runAvailability } from '@/utils/registration'
+import ContactLink from '@/components/ContactLink.vue'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -158,6 +159,7 @@ async function setStatus(registration, action) {
           <tr v-for="registration in registrations" :key="registration.id">
             <th scope="row" class="regs__name">
               {{ registration.user.displayName }}
+              <span v-if="registration.contact" class="regs__contact"><ContactLink :text="registration.contact" /></span>
               <span class="regs__date">{{ formatTimestamp(registration.createdAt) }}</span>
             </th>
             <td v-if="showRole" data-label="Роль">{{ roleLabel(registration) }}</td>
@@ -256,6 +258,10 @@ async function setStatus(registration, action) {
 }
 .regs__status {
   white-space: nowrap;
+}
+.regs__contact {
+  display: block;
+  font-weight: 400;
 }
 .regs__date {
   display: block;

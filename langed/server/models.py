@@ -590,6 +590,14 @@ class Registration(models.Model):
         verbose_name='Комментарий',
         help_text='Дополнительная информация от игрока'
     )
+    contact = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name='Контакт',
+        help_text='Как связаться с человеком — видят только те, кто отвечает на заявку. '
+                  'Пусто — не захотел указывать, NULL — заявка подана до появления поля'
+    )
     
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата регистрации')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='Дата обновления')
@@ -655,6 +663,14 @@ class ConventionEventRegistration(models.Model):
         blank=True,
         verbose_name='Комментарий',
         help_text='Дополнительная информация от участника'
+    )
+    contact = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        verbose_name='Контакт',
+        help_text='Как связаться с человеком — видят только те, кто отвечает на заявку. '
+                  'Пусто — не захотел указывать, NULL — заявка подана до появления поля'
     )
     admin_comment = models.TextField(
         blank=True,

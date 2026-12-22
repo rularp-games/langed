@@ -111,7 +111,8 @@ export function normalizeGame(raw) {
 /**
  * Заявка на прогон.
  * {id, user, rolePreference: any|female|male, rolePreferenceLabel, isTechnician,
- *  status: pending|confirmed|rejected|cancelled|waitlist, statusLabel, comment, createdAt, updatedAt}
+ *  status: pending|confirmed|rejected|cancelled|waitlist, statusLabel, comment, contact, createdAt, updatedAt}
+ * contact: null — о контакте не спрашивали (старая заявка), '' — человек его не указал.
  */
 export function normalizeRunRegistration(raw) {
   if (!raw) return null
@@ -124,6 +125,7 @@ export function normalizeRunRegistration(raw) {
     status: raw.status,
     statusLabel: raw.status_display ?? '',
     comment: raw.comment ?? '',
+    contact: raw.contact ?? null,
     createdAt: raw.created_at ?? null,
     updatedAt: raw.updated_at ?? null,
   }
@@ -131,7 +133,7 @@ export function normalizeRunRegistration(raw) {
 
 /**
  * Заявка на проведение конвента.
- * {id, user, status: pending|confirmed|rejected|cancelled, statusLabel, comment, adminComment,
+ * {id, user, status: pending|confirmed|rejected|cancelled, statusLabel, comment, contact, adminComment (заметка организаторов — только им),
  *  createdAt, updatedAt}
  */
 export function normalizeEventRegistration(raw) {
@@ -142,6 +144,7 @@ export function normalizeEventRegistration(raw) {
     status: raw.status,
     statusLabel: raw.status_display ?? '',
     comment: raw.comment ?? '',
+    contact: raw.contact ?? null,
     adminComment: raw.admin_comment ?? '',
     createdAt: raw.created_at ?? null,
     updatedAt: raw.updated_at ?? null,

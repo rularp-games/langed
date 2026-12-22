@@ -8,10 +8,12 @@ import { useAuthStore } from '@/stores/auth'
 import { plural } from '@/utils/format'
 import { externalRegistrationLink } from '@/utils/links'
 import { eventAvailability, eventSeatsLabel } from '@/utils/registration'
+import MyContact from '@/components/MyContact.vue'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppInput from '@/components/ui/AppInput.vue'
 import AppTextarea from '@/components/ui/AppTextarea.vue'
 import FormField from '@/components/ui/FormField.vue'
 
@@ -50,7 +52,17 @@ const showOrder = computed(
 
 const formOpen = ref(false)
 const comment = ref('')
+const contact = ref('')
 const submitting = ref(false)
+
+// Черновик принадлежит тому, кто его вводил: следующему вошедшему чужой контакт не показываем.
+watch(
+  () => auth.user?.id ?? null,
+  () => {
+    comment.value = ''
+    contact.value = ''
+  },
+)
 const cancelling = ref(false)
 const failure = ref('')
 
@@ -81,7 +93,9 @@ function start() {
   requireAuth(
     () => {
       // После входа заявка могла уже найтись — тогда форма не нужна.
-      if (!props.event.myRegistration) formOpen.value = true
+      if (props.event.myRegistration) return
+      contact.value ||= auth.user?.last_contact ?? ''
+      formOpen.value = true
     },
     { reason: 'Войдите, чтобы зарегистрироваться на конвент.' },
   )
@@ -92,9 +106,14 @@ async function submit() {
   submitting.value = true
   failure.value = ''
   try {
-    const { message } = await eventsApi.register(props.event.id, { comment: comment.value.trim() })
+    const { message } = await eventsApi.register(props.event.id, {
+      comment: comment.value.trim(),
+      contact: contact.value.trim(),
+    })
     toast.success(message || 'Заявка отправлена')
     comment.value = ''
+    contact.value = ''
+    auth.refresh() // контакт запомнится для следующей заявки
     formOpen.value = false
     emit('changed')
   } catch (err) {
@@ -102,6 +121,11 @@ async function submit() {
   } finally {
     submitting.value = false
   }
+}
+
+async function saveContact(value) {
+  await eventsApi.setMyContact(props.event.id, value)
+  emit('changed')
 }
 
 async function cancel() {
@@ -157,16 +181,13 @@ async function cancel() {
 
     <template v-if="mine">
       <p v-if="statusNote" class="ereg__note">{{ statusNote }}</p>
-      <dl v-if="mine.comment || mine.adminComment" class="ereg__comments">
+      <dl v-if="mine.comment" class="ereg__comments">
         <div v-if="mine.comment">
           <dt>Ваш комментарий</dt>
           <dd class="prose">{{ mine.comment }}</dd>
         </div>
-        <div v-if="mine.adminComment">
-          <dt>Ответ организаторов</dt>
-          <dd class="prose">{{ mine.adminComment }}</dd>
-        </div>
       </dl>
+      <MyContact v-if="availability.key !== 'past'" :contact="mine.contact" audience="организаторы" :save="saveContact" />
       <AppButton v-if="availability.key !== 'past'" size="sm" :loading="cancelling" @click="cancel">
         Отменить регистрацию
       </AppButton>
@@ -177,6 +198,9 @@ async function cancel() {
         <AppAlert v-if="failure" tone="danger">{{ failure }}</AppAlert>
         <FormField label="Комментарий для организаторов" hint="Необязательно">
           <AppTextarea v-model="comment" rows="2" maxlength="1000" autofocus />
+        </FormField>
+        <FormField label="Как с вами связаться" hint="ВКонтакте, Telegram, почта или телефон. Необязательно, увидят только организаторы.">
+          <AppInput v-model="contact" maxlength="200" autocomplete="off" />
         </FormField>
         <div class="ereg__actions">
           <AppButton variant="primary" type="submit" :loading="submitting">Отправить заявку</AppButton>

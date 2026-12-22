@@ -202,8 +202,8 @@ export const eventsApi = {
   // --- Регистрация на конвент ---
 
   /** @returns {Promise<{registration: object, message: string}>} заявка создаётся в статусе pending */
-  async register(id, { comment = '' } = {}) {
-    const data = await api.post(`${base(id)}/register/`, { comment })
+  async register(id, { comment = '', contact = '' } = {}) {
+    const data = await api.post(`${base(id)}/register/`, { comment, contact })
     return { registration: normalizeEventRegistration(data.registration), message: data.message ?? '' }
   },
 
@@ -214,6 +214,11 @@ export const eventsApi = {
   async unregister(id) {
     const data = await api.post(`${base(id)}/unregister/`)
     return { runsUnregistered: data?.runs_unregistered ?? 0 }
+  },
+
+  /** Контакт в собственной заявке. */
+  setMyContact(id, contact) {
+    return api.post(`${base(id)}/my_contact/`, { contact })
   },
 
   /** Подтвердить ожидающие заявки по порядку, пока есть места. @returns {Promise<number>} сколько подтверждено */
