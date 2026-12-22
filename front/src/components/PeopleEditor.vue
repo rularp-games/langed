@@ -15,7 +15,7 @@ import UserPicker from './UserPicker.vue'
  *   <PeopleEditor
  *     :people="game.creators" :editable="game.canEdit" :min="1"
  *     add-label="Добавить автора" remove-title="Убрать автора?" empty-text="Авторы не указаны"
- *     :add="async (user) => { game = await gamesApi.addCreator(game.id, user.username) }"
+ *     :add="async (user) => { game = await gamesApi.addCreator(game.id, user.id) }"
  *     :remove="async (person) => { game = await gamesApi.removeCreator(game.id, person.id) }"
  *   />
  */
@@ -24,7 +24,7 @@ const props = defineProps({
   people: { type: Array, required: true },
   /** false — только просмотр (без поля поиска и кнопок удаления). */
   editable: Boolean,
-  /** (user: {id, username, displayName}) => Promise — добавить человека. */
+  /** (user: {id, displayName}) => Promise — добавить человека. */
   add: { type: Function, default: null },
   /** (person: {id, displayName}) => Promise — убрать человека. */
   remove: { type: Function, default: null },

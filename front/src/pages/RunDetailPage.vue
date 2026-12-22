@@ -1,19 +1,21 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CalendarDays, Link, MapPin, Pencil, Ticket, Trash2, TriangleAlert } from '@lucide/vue'
+import { CalendarDays, CalendarX, Copy, Link, MapPin, Pencil, RotateCcw, Ticket, Trash2, TriangleAlert } from '@lucide/vue'
 import { runsApi } from '@/api/runs'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageSection } from '@/composables/usePageSection'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
-import { formatDate, formatDateTime, formatDuration, formatTimeRange } from '@/utils/datetime'
+import { formatDate, formatDateTime, formatDuration, formatTimeRange, isPast } from '@/utils/datetime'
+import { useInboxStore } from '@/stores/inbox'
 import { findEditionHosts, hasConventionHosts, parseAuthorsText } from '@/utils/authors'
 import GameMeta from '@/components/game/GameMeta.vue'
 import PersonLinks from '@/components/game/PersonLinks.vue'
 import PeopleEditor from '@/components/PeopleEditor.vue'
 import PosterImage from '@/components/PosterImage.vue'
+import RunCancelDialog from '@/components/run/RunCancelDialog.vue'
 import RunRegistration from '@/components/run/RunRegistration.vue'
 import RunRegistrations from '@/components/run/RunRegistrations.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -96,7 +98,37 @@ const announcementText = computed(() => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), ANNOUNCEMENT_LIMIT - 80)).trimEnd()}…`
 })
 
+const inbox = useInboxStore()
 const deleting = ref(false)
+const cancelOpen = ref(false)
+const restoring = ref(false)
+const past = computed(() => isPast(run.value.date))
+
+// Повтор: новая форма с теми же игрой, местом и мастерами. Прогон конвента копируем в то же проведение.
+const copyTo = computed(() => ({
+  name: 'run-new',
+  query: { copy: run.value.id, ...(run.value.eventId ? { event: run.value.eventId } : {}) },
+}))
+
+function onCancelled(updated) {
+  run.value = updated
+  inbox.refresh()
+  toast.success('Прогон отменён')
+}
+
+async function restoreRun() {
+  if (restoring.value) return
+  restoring.value = true
+  try {
+    run.value = await runsApi.restore(run.value.id)
+    inbox.refresh()
+    toast.success('Прогон снова в афише')
+  } catch (err) {
+    toast.apiError(err, 'Не удалось вернуть прогон')
+  } finally {
+    restoring.value = false
+  }
+}
 
 /** Ответы действий (запись, заявки, мастера) содержат обновлённый прогон целиком. */
 function applyRun(updated) {
@@ -113,7 +145,7 @@ async function copyLink() {
 }
 
 async function addMaster(user) {
-  run.value = await runsApi.addMaster(run.value.id, user.username)
+  run.value = await runsApi.addMaster(run.value.id, user.id)
 }
 
 async function removeMaster(person) {
@@ -123,7 +155,7 @@ async function removeMaster(person) {
 async function removeRun() {
   const ok = await confirm({
     title: 'Удалить прогон?',
-    message: `Прогон «${run.value.game?.name ?? ''}» (${formatDateTime(run.value.dateLocal)}) будет удалён вместе с заявками игроков. Восстановить его не получится.`,
+    message: `Прогон «${run.value.game?.name ?? ''}» (${formatDateTime(run.value.dateLocal)}) будет удалён вместе с заявками игроков. Восстановить его не получится.${past.value || run.value.cancelledAt ? '' : ' Если игра не состоится, лучше отменить прогон: заявки сохранятся.'}`,
     confirmText: 'Удалить',
     danger: true,
   })
@@ -173,6 +205,18 @@ async function removeRun() {
             <AppButton :to="{ name: 'run-edit', params: { id: run.id } }">
               <Pencil :size="16" aria-hidden="true" />
               Изменить
+            </AppButton>
+            <AppButton :to="copyTo">
+              <Copy :size="16" aria-hidden="true" />
+              Повторить
+            </AppButton>
+            <AppButton v-if="run.cancelledAt" :loading="restoring" @click="restoreRun">
+              <RotateCcw :size="16" aria-hidden="true" />
+              Вернуть прогон
+            </AppButton>
+            <AppButton v-else-if="!past" @click="cancelOpen = true">
+              <CalendarX :size="16" aria-hidden="true" />
+              Отменить
             </AppButton>
             <AppButton variant="ghost" :loading="deleting" @click="removeRun">
               <Trash2 :size="16" aria-hidden="true" />
@@ -303,6 +347,8 @@ async function removeRun() {
           @update="applyRun"
         />
       </article>
+
+      <RunCancelDialog v-if="run.canEdit" v-model:open="cancelOpen" :run="run" @cancelled="onCancelled" />
     </template>
   </div>
 </template>

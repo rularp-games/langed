@@ -146,7 +146,8 @@ def get_display_name(user):
     """Отображаемое имя пользователя"""
     if user.first_name or user.last_name:
         return f'{user.first_name} {user.last_name}'.strip()
-    return user.username
+    # Логин зарегистрированных по почте — её адрес: посторонним его не показываем
+    return user.username.split('@')[0] or f'Пользователь {user.pk}'
 
 
 class UserBriefSerializer(serializers.ModelSerializer):
@@ -633,11 +634,11 @@ class ScheduleRunSerializer(RunCountersMixin, serializers.ModelSerializer):
             'id', 'game', 'game_id', 'game_name', 'masters', 'master_ids',
             'date', 'date_local', 'duration', 'city_timezone',
             'rooms', 'room_ids',
-            'max_players', 'registration_open',
+            'max_players', 'registration_open', 'cancelled_at', 'cancel_reason',
             'registered_count', 'confirmed_count', 'pending_registrations_count', 'available_slots', 'is_full',
             'effective_max_players', 'can_edit', 'can_manage_registrations'
         ]
-        read_only_fields = ['id', 'masters', 'can_edit', 'can_manage_registrations']
+        read_only_fields = ['id', 'masters', 'cancelled_at', 'cancel_reason', 'can_edit', 'can_manage_registrations']
     
     def get_date_local(self, obj):
         """Возвращает дату и время в локальной таймзоне города"""
@@ -1138,7 +1139,7 @@ class RunListSerializer(RunComputedFieldsMixin, RunCountersMixin, serializers.Mo
             'city', 'city_id', 'city_timezone',
             'rooms', 'venue_name',
             'convention_event', 'convention_name',
-            'max_players', 'registration_open',
+            'max_players', 'registration_open', 'cancelled_at', 'cancel_reason',
             'registered_count', 'confirmed_count', 'pending_registrations_count', 'available_slots', 'is_full',
             'current_user_registration', 'effective_max_players',
             'can_edit', 'can_manage_registrations'
@@ -1200,13 +1201,16 @@ class RunSerializer(RunComputedFieldsMixin, RunCountersMixin, serializers.ModelS
             'city', 'city_id', 'city_timezone',
             'rooms', 'room_ids', 'venue_name',
             'convention_event', 'convention_event_id', 'convention_name',
-            'max_players', 'registration_open',
+            'max_players', 'registration_open', 'cancelled_at', 'cancel_reason',
             'registrations', 'registered_count', 'confirmed_count', 'pending_registrations_count',
             'available_slots', 'is_full',
             'current_user_registration', 'effective_max_players',
             'can_edit', 'can_manage_registrations', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'masters', 'created_at', 'updated_at', 'can_edit', 'can_manage_registrations']
+        read_only_fields = [
+            'id', 'masters', 'cancelled_at', 'cancel_reason', 'created_at', 'updated_at',
+            'can_edit', 'can_manage_registrations'
+        ]
 
     def get_registrations(self, obj):
         """

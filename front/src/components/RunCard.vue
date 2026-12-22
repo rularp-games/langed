@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { CalendarDays, MapPin, Ticket, UserRound } from '@lucide/vue'
 import { formatDateTime, formatDuration } from '@/utils/datetime'
-import { pendingLabel, runAvailability, runSeatsLabel } from '@/utils/registration'
+import { isRunOver, pendingLabel, runAvailability, runSeatsLabel } from '@/utils/registration'
 import AppBadge from './ui/AppBadge.vue'
 import AppCard from './ui/AppCard.vue'
 import PosterImage from './PosterImage.vue'
@@ -31,9 +31,9 @@ const place = computed(() => {
 })
 const masters = computed(() => props.run.masters.map((master) => master.displayName).join(', '))
 const availability = computed(() => runAvailability(props.run))
-const seats = computed(() => (availability.value.key === 'past' ? '' : runSeatsLabel(props.run)))
+const seats = computed(() => (isRunOver(availability.value) ? '' : runSeatsLabel(props.run)))
 // Только тем, кто отвечает на заявки: игрокам эта цифра ни к чему.
-const pending = computed(() => (props.run.canManageRegistrations && availability.value.key !== 'past' ? pendingLabel(props.run.pendingRegistrationsCount) : ''))
+const pending = computed(() => (props.run.canManageRegistrations && !isRunOver(availability.value) ? pendingLabel(props.run.pendingRegistrationsCount) : ''))
 </script>
 
 <template>

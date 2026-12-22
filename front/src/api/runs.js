@@ -73,8 +73,8 @@ export const runsApi = {
     return api.delete(`/api/runs/${id}/`)
   },
 
-  async addMaster(id, username) {
-    return normalizeRun(await api.post(`/api/runs/${id}/add_master/`, { username }))
+  async addMaster(id, userId) {
+    return normalizeRun(await api.post(`/api/runs/${id}/add_master/`, { user_id: userId }))
   },
 
   async removeMaster(id, userId) {
@@ -93,6 +93,21 @@ export const runsApi = {
       comment,
     })
     return { registration: normalizeRunRegistration(data.registration), run: normalizeRun(data.run) }
+  },
+
+  /** Отменить: заявки остаются, записавшиеся видят причину. */
+  async cancel(id, reason) {
+    return normalizeRun(await api.post(`/api/runs/${id}/cancel/`, { reason }))
+  },
+
+  async restore(id) {
+    return normalizeRun(await api.post(`/api/runs/${id}/restore/`))
+  },
+
+  /** Подтвердить ожидающие заявки по порядку, пока есть места. @returns {Promise<{confirmed: number, run: object}>} */
+  async confirmPending(id) {
+    const data = await api.post(`/api/runs/${id}/confirm_pending/`)
+    return { confirmed: data.confirmed, run: normalizeRun(data.run) }
   },
 
   /** @returns {Promise<{run: object}>} */

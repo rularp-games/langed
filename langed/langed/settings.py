@@ -355,6 +355,6 @@ try:
     from langed.private_settings import DJANGO_MCP_AUTHENTICATION_CLASSES
 except ImportError:
     DJANGO_MCP_AUTHENTICATION_CLASSES = [
-        'rest_framework.authentication.TokenAuthentication',
+        'server.mcp_auth.StaffTokenAuthentication',
     ]
 

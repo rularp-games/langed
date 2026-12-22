@@ -2,6 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { eventsApi } from '@/api/events'
+import { useAuthStore } from '@/stores/auth'
 import { gamesApi } from '@/api/games'
 import { runsApi } from '@/api/runs'
 import { venuesApi } from '@/api/venues'
@@ -10,7 +11,7 @@ import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
 import { useCitiesStore } from '@/stores/cities'
-import { formatDateRange, formatDuration, fromDateTimeInput, toDateTimeInput } from '@/utils/datetime'
+import { formatDate, formatDateRange, formatDuration, fromDateTimeInput, isDatePast, toDateTimeInput } from '@/utils/datetime'
 import CitySelect from '@/components/CitySelect.vue'
 import GamePicker from '@/components/GamePicker.vue'
 import CityDialog from '@/components/venue/CityDialog.vue'
@@ -32,6 +33,7 @@ const props = defineProps({
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const auth = useAuthStore()
 const citiesStore = useCitiesStore()
 
 const isEdit = computed(() => Boolean(props.id))
@@ -42,7 +44,8 @@ const queryId = (name) => {
 
 /**
  * Исходные данные формы: при редактировании — прогон и его проведение; при создании —
- * игра из ?game=<id> и проведение из ?event=<id> (если переданы и доступны).
+ * игра из ?game=<id> и проведение из ?event=<id> (если переданы и доступны), а с ?copy=<id> —
+ * всё, кроме даты, из другого прогона.
  */
 const { data: initial, error, reload } = useAsyncData(
   async (signal) => {
@@ -54,19 +57,26 @@ const { data: initial, error, reload } = useAsyncData(
     }
     const gameId = queryId('game')
     const eventId = queryId('event')
-    const [game, event] = await Promise.all([
+    const copyId = queryId('copy')
+    const [game, loadedEvent, copy] = await Promise.all([
       gameId ? optional(gamesApi.get(gameId, { signal })) : null,
       eventId ? optional(eventsApi.get(eventId, { signal })) : null,
+      copyId ? optional(runsApi.get(copyId, { signal })) : null,
     ])
+    // Повтор прогона с завершившегося конвента — уже отдельный прогон: в те даты он не попадёт.
+    const event = copy && loadedEvent && isDatePast(loadedEvent.dateEnd, { timeZone: loadedEvent.cityTimezone }) ? null : loadedEvent
     // Включать прогон в расписание конвента может только организатор или staff.
     const allowed = event?.canEdit ? event : null
-    return { run: null, game, event: allowed, eventDenied: Boolean(eventId) && !allowed }
+    return { run: null, copy, game: copy?.game ?? game, event: allowed, eventDenied: Boolean(event) && !allowed }
   },
   { watch: () => props.id },
 )
 
 const run = computed(() => initial.value?.run ?? null)
 const event = computed(() => initial.value?.event ?? null)
+const copy = computed(() => initial.value?.copy ?? null)
+// Создатель и так становится мастером; остальных мастеров исходного прогона добавляем после сохранения.
+const copiedMasters = computed(() => (copy.value?.masters ?? []).filter((master) => master.id !== auth.user?.id))
 const forbidden = computed(() => Boolean(run.value) && !run.value.canEdit)
 
 usePageTitle(() => (run.value?.game ? `Редактирование: ${run.value.game.name}` : ''))
@@ -93,16 +103,16 @@ watch(
   initial,
   (value) => {
     if (!value) return
-    const source = value.run
+    const source = value.run ?? value.copy
     Object.assign(form, {
       game: value.game ?? null,
       cityId: source?.cityId ?? value.event?.city?.id ?? '',
-      date: source ? toDateTimeInput(source.dateLocal) : '',
+      date: value.run ? toDateTimeInput(value.run.dateLocal) : '',
       duration: source?.duration ?? 180,
       venueId: source?.rooms[0]?.venueId ?? value.event?.venue?.id ?? '',
       roomIds: source ? source.rooms.map((room) => room.id) : [],
       maxPlayers: source?.maxPlayers ?? '',
-      registrationOpen: source ? source.registrationOpen : true,
+      registrationOpen: value.run ? value.run.registrationOpen : true,
     })
     resetErrors()
     formError.value = ''
@@ -169,6 +179,7 @@ function onCityCreated(city) {
 // игре (?game=) или на афишу.
 const back = computed(() => {
   if (run.value) return { to: { name: 'run', params: { id: run.value.id } }, label: run.value.game?.name ?? 'Прогон' }
+  if (copy.value) return { to: { name: 'run', params: { id: copy.value.id } }, label: copy.value.game?.name ?? 'Прогон' }
   const eventId = event.value?.id ?? queryId('event')
   if (eventId) return { to: { name: 'event', params: { id: eventId } }, label: event.value?.conventionName || 'Конвент' }
   const gameId = queryId('game')
@@ -228,6 +239,11 @@ async function submit() {
   try {
     const saved = isEdit.value ? await runsApi.update(props.id, payload) : await runsApi.create(payload)
     toast.success(isEdit.value ? 'Прогон сохранён' : 'Прогон добавлен')
+    // Прогон уже создан: неудача с мастером не должна вернуть в форму и привести ко второму прогону.
+    const added = await Promise.allSettled(copiedMasters.value.map((master) => runsApi.addMaster(saved.id, master.id)))
+    if (added.some((result) => result.status === 'rejected')) {
+      toast.error('Не всех мастеров удалось добавить — проверьте список на странице прогона')
+    }
     router.push({ name: 'run', params: { id: saved.id } })
   } catch (err) {
     errors.value = {
@@ -277,6 +293,13 @@ async function submit() {
         <AppAlert v-if="initial.eventDenied" tone="warning">
           Добавлять прогоны в расписание конвента могут только его организаторы. Этот прогон будет создан
           отдельным, вне конвента.
+        </AppAlert>
+
+        <AppAlert v-if="copy" tone="info">
+          Повтор прогона от {{ formatDate(copy.dateLocal, { year: true }) }}: осталось указать дату.
+          <template v-if="copiedMasters.length">
+            Мастерами будут вы и {{ copiedMasters.map((master) => master.displayName).join(', ') }}.
+          </template>
         </AppAlert>
 
         <FormField

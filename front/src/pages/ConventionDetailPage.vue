@@ -64,7 +64,7 @@ async function copyLink() {
 }
 
 async function addOrganizer(user) {
-  convention.value = await conventionsApi.addOrganizer(convention.value.id, user.username)
+  convention.value = await conventionsApi.addOrganizer(convention.value.id, user.id)
 }
 
 async function removeOrganizer(person) {

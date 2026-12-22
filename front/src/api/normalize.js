@@ -153,6 +153,7 @@ export function normalizeEventRegistration(raw) {
  * {id, game, masters[], date (UTC, ISO с Z), dateLocal (время города, без пояса), duration (мин),
  *  cityId, cityName, cityTimezone, rooms[], venueName, eventId, conventionName,
  *  maxPlayers (собственный лимит прогона или null), effectiveMaxPlayers, registrationOpen,
+ *  cancelledAt (null — не отменён), cancelReason,
  *  registeredCount (подтверждённые и ожидающие игроки), confirmedCount (только подтверждённые),
  *  pendingRegistrationsCount (ждут ответа; 0, если заявками не управляете), availableSlots, isFull, myRegistration, registrations (массив только для
  *  управляющих заявками, иначе null), canEdit, canManageRegistrations, createdAt, updatedAt}
@@ -177,6 +178,8 @@ export function normalizeRun(raw) {
     maxPlayers: raw.max_players ?? null,
     effectiveMaxPlayers: raw.effective_max_players ?? null,
     registrationOpen: Boolean(raw.registration_open),
+    cancelledAt: raw.cancelled_at ?? null,
+    cancelReason: raw.cancel_reason ?? '',
     registeredCount: raw.registered_count ?? 0,
     confirmedCount: raw.confirmed_count ?? 0,
     pendingRegistrationsCount: raw.pending_registrations_count ?? 0,

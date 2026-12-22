@@ -121,7 +121,7 @@ def run_page(request, pk, edit=False):
         return PageMeta(edit_title(run.game.name))
     when = format_run_datetime(run)
     return PageMeta(
-        title=f'{run.game.name} — {when}',
+        title=f'{"Отменён: " if run.cancelled_at else ""}{run.game.name} — {when}',
         description=describe(f'{when}, {run.city.name}.', run.game.announcement),
         image=poster_url(request, run.game),
     )

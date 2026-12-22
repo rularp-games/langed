@@ -1,11 +1,13 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { Check, Clock, X } from '@lucide/vue'
+import { Check, CheckCheck, Clock, X } from '@lucide/vue'
 import { runsApi } from '@/api/runs'
+import { useConfirm } from '@/composables/useConfirm'
+import { plural } from '@/utils/format'
 import { useToast } from '@/composables/useToast'
 import { useInboxStore } from '@/stores/inbox'
 import { formatTimestamp } from '@/utils/datetime'
-import { ROLE_PREFERENCES, registrationStatusMeta } from '@/utils/registration'
+import { ROLE_PREFERENCES, isRunOver, registrationStatusMeta, runAvailability } from '@/utils/registration'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -23,6 +25,7 @@ const emit = defineEmits(['update'])
 
 const toast = useToast()
 const inbox = useInboxStore()
+const confirm = useConfirm()
 
 const STATUS_ORDER = ['pending', 'confirmed', 'waitlist', 'rejected', 'cancelled']
 const ACTIONS = [
@@ -68,8 +71,47 @@ const actionsFor = (registration) => ACTIONS.filter((action) => action.status !=
 /** `${id}:${status}` заявки, статус которой сейчас меняется. */
 const busy = ref('')
 
-async function setStatus(registration, action) {
+const pendingCount = computed(() => registrations.value.filter((item) => item.status === 'pending').length)
+const canConfirmAll = computed(() => pendingCount.value > 1 && !isRunOver(runAvailability(props.run)))
+
+async function confirmAll() {
   if (busy.value) return
+  const limit = props.run.effectiveMaxPlayers
+  const ok = await confirm({
+    title: 'Подтвердить ожидающие заявки?',
+    message: `Ждут ответа: ${pendingCount.value}. ${
+      limit ? `Подтвердим по порядку подачи, пока не наберётся ${limit} ${plural(limit, ['игрок', 'игрока', 'игроков'])}.` : 'Лимита игроков нет — подтвердим все.'
+    }`,
+    confirmText: 'Подтвердить',
+  })
+  if (!ok) return
+  busy.value = 'all'
+  try {
+    const { confirmed, run } = await runsApi.confirmPending(props.run.id)
+    emit('update', run)
+    inbox.refresh()
+    if (confirmed) toast.success(`Подтверждено заявок: ${confirmed}`)
+    else toast.info('Свободных мест нет — заявки остались ждать')
+  } catch (err) {
+    toast.apiError(err, 'Не удалось подтвердить заявки')
+  } finally {
+    busy.value = ''
+  }
+}
+
+/** Подтверждение сверх лимита возможно, но только осознанное. */
+async function overLimitAccepted(registration, status) {
+  const limit = props.run.effectiveMaxPlayers
+  if (status !== 'confirmed' || registration.isTechnician || !limit || props.run.confirmedCount < limit) return true
+  return confirm({
+    title: 'Все места заняты',
+    message: `Уже подтверждено ${props.run.confirmedCount} из ${limit}. Подтвердить ещё одного игрока сверх лимита?`,
+    confirmText: 'Подтвердить сверх лимита',
+  })
+}
+
+async function setStatus(registration, action) {
+  if (busy.value || !(await overLimitAccepted(registration, action.status))) return
   busy.value = `${registration.id}:${action.status}`
   try {
     const { run } = await runsApi.updateRegistration(props.run.id, registration.id, action.status)
@@ -93,6 +135,10 @@ async function setStatus(registration, action) {
           <AppBadge :tone="item.tone">{{ item.label }}: {{ item.count }}</AppBadge>
         </li>
       </ul>
+      <AppButton v-if="canConfirmAll" size="sm" class="regs__all" :loading="busy === 'all'" :disabled="Boolean(busy)" @click="confirmAll">
+        <CheckCheck :size="14" aria-hidden="true" />
+        Подтвердить ожидающие
+      </AppButton>
     </div>
 
     <p v-if="!registrations.length" class="text-muted">Заявок пока нет.</p>
@@ -158,6 +204,9 @@ async function setStatus(registration, action) {
 }
 .regs__head h2 {
   font-size: var(--text-md);
+}
+.regs__all {
+  margin-left: auto;
 }
 .regs__counters {
   display: flex;

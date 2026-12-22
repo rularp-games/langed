@@ -3,13 +3,14 @@ import io
 import logging
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.conf import settings
+from django.db import transaction
 from django.views.decorators.csrf import ensure_csrf_cookie
 from .exceptions import in_use_response
 
@@ -136,11 +137,23 @@ def current_user(request):
     })
 
 
+def requested_user(request):
+    """Пользователь из тела запроса: user_id (из поиска) или username"""
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    user_id, username = request.data.get('user_id'), request.data.get('username')
+    if not user_id and not username:
+        raise ValidationError({'error': 'Укажите пользователя'})
+    try:
+        return User.objects.get(pk=user_id) if user_id else User.objects.get(username=username)
+    except (User.DoesNotExist, TypeError, ValueError):
+        raise NotFound('Пользователь не найден')
+
+
 def found_user(user):
     """Пользователь для поля выбора; is_pending — заведён заранее и ещё не входил"""
     return {
         'id': user.id,
-        'username': user.username,
         'display_name': get_display_name(user),
         'is_pending': hasattr(user, 'vk_account') and not hasattr(user, 'keycloak_identity'),
     }
@@ -171,7 +184,7 @@ def precreate_user(request):
 
     user, created = get_or_precreate(vk_id, fields['first_name'], fields['last_name'])
     return Response(
-        {**found_user(user), 'created': created},
+        {**found_user(user), 'username': user.username, 'created': created},
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
     )
 
@@ -193,12 +206,15 @@ def search_users(request):
     vk_id = parse_vk_id(query)
     by_vk = Q(vk_account__vk_id=vk_id) if vk_id is not None else Q()
 
-    # Ищем по username, first_name и last_name; по email и VK ID — только точное совпадение,
-    # чтобы их нельзя было перебирать по подстроке
+    # Ищем по имени и username; по email и VK ID — только точное совпадение, чтобы их нельзя
+    # было перебирать по подстроке. Логин с @ — тоже адрес почты, по его части ищет только staff.
+    by_username = Q(username__icontains=query)
+    if not request.user.is_staff:
+        by_username = Q(username__iexact=query) | (by_username & ~Q(username__contains='@'))
     users = User.objects.annotate(
         full_name=Concat('first_name', Value(' '), 'last_name', output_field=CharField())
     ).filter(
-        Q(username__icontains=query) |
+        by_username |
         Q(first_name__icontains=query) |
         Q(last_name__icontains=query) |
         Q(email__iexact=query) |
@@ -209,8 +225,9 @@ def search_users(request):
     results = []
     for user in users:
         result = found_user(user)
-        # Email виден только staff
+        # Логин и email видны только staff
         if request.user.is_staff:
+            result['username'] = user.username
             result['email'] = user.email
         results.append(result)
     
@@ -225,7 +242,7 @@ def pending_registrations(request):
     events — на незавершённые проведения, которые он организует. Администратору чужие не считаем.
     """
     runs = Registration.objects.filter(
-        status='pending', run__date__gte=timezone.now(),
+        status='pending', run__date__gte=timezone.now(), run__cancelled_at__isnull=True,
         run__in=Run.masters.through.objects.filter(user=request.user).values('run_id'),
     ).count()
     events = ConventionEventRegistration.objects.filter(
@@ -288,7 +305,8 @@ def search_games(queryset, search):
     full_name = Concat('user__first_name', Value(' '), 'user__last_name', output_field=CharField())
     creators, by_full_name = search_condition(creators, search, [full_name], prefix='_search_creator')
     creators, by_username = search_condition(creators, search, ['user__username'], prefix='_search_creator')
-    no_name = Q(user__first_name='', user__last_name='')
+    # Логин с @ — адрес почты: по нему не ищем, иначе его можно подобрать по частям
+    no_name = Q(user__first_name='', user__last_name='') & ~Q(user__username__contains='@')
     queryset = queryset.alias(_search_creators=Exists(creators.filter(by_full_name | (no_name & by_username))))
     by_authors = by_authors_text | Q(_search_creators=True)
 
@@ -388,16 +406,7 @@ class GameViewSet(viewsets.ModelViewSet):
     def add_creator(self, request, pk=None):
         """Добавить создателя к игре"""
         game = self.get_object()
-        username = request.data.get('username')
-        if not username:
-            return Response({'error': 'Укажите имя пользователя'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        try:
-            user = User.objects.get(username=username)
-        except User.DoesNotExist:
-            return Response({'error': 'Пользователь не найден'}, status=status.HTTP_404_NOT_FOUND)
+        user = requested_user(request)
         
         if user in game.creators.all():
             return Response({'error': 'Пользователь уже является создателем'}, status=status.HTTP_400_BAD_REQUEST)
@@ -499,9 +508,21 @@ class GameViewSet(viewsets.ModelViewSet):
             )
 
 
+def lock_row(instance):
+    """
+    Блокирует строку прогона или проведения до конца транзакции. Всё, что меняет заявки, сначала
+    берёт её: иначе параллельные ответы превысят лимит или заявка попадёт в отменённый прогон.
+    """
+    type(instance).objects.select_for_update().filter(pk=instance.pk).first()
+
+
 def delete_run_registration(registration):
-    """Удаляет заявку на прогон и продвигает лист ожидания, если освободилось место"""
+    """Удаляет заявку на прогон и продвигает лист ожидания, если освободилось место. В транзакции."""
     run = registration.run
+    lock_row(run)
+    registration = Registration.objects.filter(pk=registration.pk).first()
+    if registration is None:
+        return
     # Запоминаем, был ли это подтверждённый игрок (не игротехник)
     was_confirmed_player = (
         registration.status == 'confirmed' and
@@ -613,6 +634,10 @@ class RunViewSet(viewsets.ModelViewSet):
             role = choice_param(self.request, 'role', ROLE_CHOICES, None)
             queryset = queryset.filter({'master': as_master, 'player': as_player}.get(role, as_master | as_player))
 
+        elif convention_event_id is None:
+            # Отменённые видны мастеру, записавшимся и в расписании конвента, но не в афише
+            queryset = queryset.filter(cancelled_at__isnull=True)
+
         # Фильтр по времени: upcoming (предстоящие, по умолчанию), past (прошедшие), all (все)
         time_filter = choice_param(self.request, 'time', TIME_CHOICES, 'upcoming')
         if time_filter == 'upcoming':
@@ -654,16 +679,7 @@ class RunViewSet(viewsets.ModelViewSet):
     def add_master(self, request, pk=None):
         """Добавить мастера к прогону"""
         run = self.get_object()
-        username = request.data.get('username')
-        if not username:
-            return Response({'error': 'Укажите имя пользователя'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        try:
-            user = User.objects.get(username=username)
-        except User.DoesNotExist:
-            return Response({'error': 'Пользователь не найден'}, status=status.HTTP_404_NOT_FOUND)
+        user = requested_user(request)
         
         if user in run.masters.all():
             return Response({'error': 'Пользователь уже является мастером'}, status=status.HTTP_400_BAD_REQUEST)
@@ -697,15 +713,82 @@ class RunViewSet(viewsets.ModelViewSet):
         run.masters.remove(user)
         return Response(RunSerializer(run, context={'request': request}).data)
     
+    def locked_run(self):
+        """Прогон с блокировкой строки до конца транзакции; данные прочитаны уже после неё"""
+        lock_row(self.get_object())
+        return self.get_object()
+
+    def managed_run(self, request):
+        """То же для действий, доступных только управляющим прогоном"""
+        run = self.locked_run()
+        if not can_manage_run_registrations(request.user, run):
+            raise PermissionDenied('Только мастер прогона или организатор конвента может это сделать')
+        return run
+
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
+    def cancel(self, request, pk=None):
+        """Отменить прогон {reason}: запись закрывается, заявки остаются, записавшиеся видят причину"""
+        run = self.managed_run(request)
+        if run.date < timezone.now():
+            raise ValidationError({'error': 'Прогон уже прошёл, отменить его нельзя'})
+        reason = str(request.data.get('reason') or '').strip()
+        if len(reason) > 500:
+            raise ValidationError({'reason': ['Не длиннее 500 символов']})
+        run.cancelled_at = run.cancelled_at or timezone.now()
+        run.cancel_reason = reason
+        run.save(update_fields=['cancelled_at', 'cancel_reason', 'updated_at'])
+        return Response(RunSerializer(run, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
+    def restore(self, request, pk=None):
+        """Вернуть отменённый прогон вместе с заявками"""
+        run = self.managed_run(request)
+        run.cancelled_at = None
+        run.cancel_reason = ''
+        run.save(update_fields=['cancelled_at', 'cancel_reason', 'updated_at'])
+        return Response(RunSerializer(run, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
+    def confirm_pending(self, request, pk=None):
+        """
+        Подтвердить ожидающие заявки в порядке подачи, пока есть места. Игротехники мест не
+        занимают. Возвращает, сколько подтверждено, и обновлённый прогон.
+        """
+        run = self.managed_run(request)
+        if run.cancelled_at:
+            raise ValidationError({'error': 'Прогон отменён'})
+        limit = run.get_max_players()
+        confirmed = run.registrations.filter(status='confirmed', is_technician=False).count()
+        count = 0
+        for registration in run.registrations.filter(status='pending').order_by('created_at', 'id'):
+            if not registration.is_technician:
+                if limit is not None and confirmed >= limit:
+                    continue
+                confirmed += 1
+            registration.status = 'confirmed'
+            registration.save(update_fields=['status', 'updated_at'])
+            count += 1
+        return Response({'confirmed': count, 'run': RunSerializer(run, context={'request': request}).data})
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def register(self, request, pk=None):
         """Зарегистрироваться на прогон как игрок"""
-        run = self.get_object()
+        run = self.locked_run()
 
         # На прошедший прогон зарегистрироваться нельзя
         if run.date < timezone.now():
             return Response(
                 {'error': 'Прогон уже прошёл', 'code': 'run_past'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if run.cancelled_at:
+            return Response(
+                {'error': 'Прогон отменён', 'code': 'run_cancelled'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -775,9 +858,10 @@ class RunViewSet(viewsets.ModelViewSet):
         }, status=status.HTTP_201_CREATED)
     
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def unregister(self, request, pk=None):
         """Отменить регистрацию на прогон"""
-        run = self.get_object()
+        run = self.locked_run()
         
         try:
             registration = Registration.objects.get(run=run, user=request.user)
@@ -807,9 +891,10 @@ class RunViewSet(viewsets.ModelViewSet):
         return Response(RegistrationSerializer(registrations, many=True, context={'request': request}).data)
     
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def update_registration(self, request, pk=None):
         """Обновить статус регистрации (для мастера/организатора конвента/staff)"""
-        run = self.get_object()
+        run = self.locked_run()
         
         # Проверяем права: staff, мастер прогона или организатор конвента (если игра на конвенте)
         can_manage = False
@@ -1038,16 +1123,7 @@ class ConventionViewSet(viewsets.ModelViewSet):
     def add_organizer(self, request, pk=None):
         """Добавить организатора к конвенту"""
         convention = self.get_object()
-        username = request.data.get('username')
-        if not username:
-            return Response({'error': 'Укажите имя пользователя'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        try:
-            user = User.objects.get(username=username)
-        except User.DoesNotExist:
-            return Response({'error': 'Пользователь не найден'}, status=status.HTTP_404_NOT_FOUND)
+        user = requested_user(request)
         
         if user in convention.organizers.all():
             return Response({'error': 'Пользователь уже является организатором'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1229,7 +1305,7 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
         """Фильтры, счётчики и сортировка для списка проведений"""
         user = self.request.user
         queryset = queryset.annotate(
-            _runs_count=count_subquery(Run.objects.all(), 'convention_event'),
+            _runs_count=count_subquery(Run.objects.filter(cancelled_at__isnull=True), 'convention_event'),
             _confirmed_count=count_subquery(
                 ConventionEventRegistration.objects.filter(status='confirmed'), 'convention_event'
             ),
@@ -1456,16 +1532,7 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_403_FORBIDDEN
                 )
         
-        username = request.data.get('username')
-        if not username:
-            return Response({'error': 'Укажите имя пользователя'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        try:
-            user = User.objects.get(username=username)
-        except User.DoesNotExist:
-            return Response({'error': 'Пользователь не найден'}, status=status.HTTP_404_NOT_FOUND)
+        user = requested_user(request)
         
         if user in event.organizers.all():
             return Response({'error': 'Пользователь уже является организатором'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1612,11 +1679,17 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
     
     # === Регистрация участников на конвент ===
+
+    def locked_event(self):
+        """Проведение с блокировкой строки до конца транзакции; данные прочитаны уже после неё"""
+        lock_row(self.get_object())
+        return self.get_object()
     
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def register(self, request, pk=None):
         """Зарегистрироваться на конвент"""
-        event = self.get_object()
+        event = self.locked_event()
 
         # На завершившийся конвент зарегистрироваться нельзя (сегодня — по времени города проведения)
         if event_local_date(timezone.now(), event) > event.date_end:
@@ -1668,9 +1741,10 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
         }, status=status.HTTP_201_CREATED)
     
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def unregister(self, request, pk=None):
         """Отменить регистрацию на конвент"""
-        event = self.get_object()
+        event = self.locked_event()
         
         try:
             registration = ConventionEventRegistration.objects.get(
@@ -1692,7 +1766,7 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
             user=request.user,
             run__convention_event=event,
             run__date__gte=timezone.now()
-        ).select_related('run')
+        ).select_related('run').order_by('run_id')  # один порядок блокировок у всех
         runs_unregistered = 0
         for run_registration in run_registrations:
             delete_run_registration(run_registration)
@@ -1703,6 +1777,22 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
             'runs_unregistered': runs_unregistered
         })
     
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
+    def confirm_pending(self, request, pk=None):
+        """Подтвердить ожидающие заявки в порядке подачи, пока есть места"""
+        event = self.locked_event()
+        if not can_manage_event(request.user, event):
+            raise PermissionDenied('Только организатор может изменять регистрации')
+        pending = event.event_registrations.filter(status='pending').order_by('created_at', 'id')
+        slots = event.get_available_slots()
+        count = 0
+        for registration in pending if slots is None else pending[:slots]:
+            registration.status = 'confirmed'
+            registration.save(update_fields=['status', 'updated_at'])
+            count += 1
+        return Response({'confirmed': count})
+
     @action(detail=True, methods=['get'])
     def registrations(self, request, pk=None):
         """Получить список регистраций на конвент (только для организаторов)"""
@@ -1722,9 +1812,10 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
         )
     
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def update_registration(self, request, pk=None):
         """Обновить статус регистрации (только для организаторов)"""
-        event = self.get_object()
+        event = self.locked_event()
         
         # Проверяем права
         if not request.user.is_staff:

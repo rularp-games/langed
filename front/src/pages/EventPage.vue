@@ -67,7 +67,7 @@ function onMyRegistrationChanged() {
 
 // add_/remove_organizer возвращают проведение без расписания — берём из ответа только организаторов.
 async function addOrganizer(user) {
-  const updated = await eventsApi.addOrganizer(event.value.id, user.username)
+  const updated = await eventsApi.addOrganizer(event.value.id, user.id)
   event.value = { ...event.value, organizers: updated.organizers }
 }
 

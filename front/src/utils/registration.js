@@ -25,10 +25,11 @@ export const ROLE_PREFERENCES = [
 ]
 
 /**
- * Состояние записи на прогон: {key: past|closed|full|open, tone, label, canRegister}.
+ * Состояние записи на прогон: {key: cancelled|past|closed|full|open, tone, label, canRegister}.
  * При full записаться можно — заявка попадёт в лист ожидания.
  */
 export function runAvailability(run) {
+  if (run.cancelledAt) return { key: 'cancelled', tone: 'danger', label: 'Отменён', canRegister: false }
   if (isPast(run.date)) return { key: 'past', tone: 'neutral', label: 'Прошёл', canRegister: false }
   if (!run.registrationOpen) return { key: 'closed', tone: 'neutral', label: 'Запись закрыта', canRegister: false }
   if (run.isFull) return { key: 'full', tone: 'warning', label: 'Мест нет', canRegister: true }
@@ -45,6 +46,9 @@ export function runSeatsLabel(run) {
   const label = `Подтверждено ${run.confirmedCount} из ${run.effectiveMaxPlayers}`
   return waiting > 0 ? `${label} · на рассмотрении ${waiting}` : label
 }
+
+/** Записываться и отвечать на заявки уже незачем: прогон прошёл или отменён. */
+export const isRunOver = (availability) => ['past', 'cancelled'].includes(availability.key)
 
 /** «2 заявки ждут ответа» либо '' — для мастеров и организаторов. */
 export function pendingLabel(count) {
