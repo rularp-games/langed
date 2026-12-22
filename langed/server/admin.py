@@ -464,7 +464,7 @@ class RegistrationAdmin(admin.ModelAdmin):
             'fields': ('role_preference', 'status')
         }),
         ('Дополнительно', {
-            'fields': ('comment',)
+            'fields': ('contact', 'comment')
         }),
     )
 

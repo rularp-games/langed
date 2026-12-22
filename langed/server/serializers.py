@@ -992,7 +992,20 @@ class ConventionEventSerializer(EventCountersMixin, serializers.ModelSerializer)
         return attrs
 
 
-class RegistrationSerializer(serializers.ModelSerializer):
+class HideUsernameMixin:
+    """
+    Логин (у зарегистрированных по почте — её адрес) отдаём только у заявок, поданных до появления
+    поля «Контакт»: дальше человек сам решает, что о себе сообщить.
+    """
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.contact is not None:
+            data['user'].pop('username', None)
+        return data
+
+
+class RegistrationSerializer(HideUsernameMixin, serializers.ModelSerializer):
     """Сериализатор регистрации на прогон"""
     user = UserBriefSerializer(read_only=True)
     run_id = serializers.PrimaryKeyRelatedField(
@@ -1007,22 +1020,22 @@ class RegistrationSerializer(serializers.ModelSerializer):
         model = Registration
         fields = [
             'id', 'run_id', 'user', 'role_preference', 'role_preference_display',
-            'is_technician', 'status', 'status_display', 'comment',
+            'is_technician', 'status', 'status_display', 'comment', 'contact',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
 
 
 class RegistrationBriefSerializer(serializers.ModelSerializer):
-    """Краткий сериализатор регистрации для списка участников"""
+    """Собственная заявка текущего пользователя на прогон"""
     user = UserBriefSerializer(read_only=True)
     
     class Meta:
         model = Registration
-        fields = ['id', 'user', 'role_preference', 'is_technician', 'status']
+        fields = ['id', 'user', 'role_preference', 'is_technician', 'status', 'comment', 'contact']
 
 
-class ConventionEventRegistrationSerializer(serializers.ModelSerializer):
+class ConventionEventRegistrationSerializer(HideUsernameMixin, serializers.ModelSerializer):
     """Полный сериализатор регистрации на проведение конвента"""
     user = UserBriefSerializer(read_only=True)
     convention_event_id = serializers.PrimaryKeyRelatedField(
@@ -1037,20 +1050,20 @@ class ConventionEventRegistrationSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'convention_event_id', 'user', 
             'status', 'status_display', 
-            'comment', 'admin_comment',
+            'comment', 'contact', 'admin_comment',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
 
 
 class ConventionEventRegistrationBriefSerializer(serializers.ModelSerializer):
-    """Краткий сериализатор регистрации на конвент для списков"""
+    """Собственная заявка текущего пользователя на конвент (без заметки организаторов)"""
     user = UserBriefSerializer(read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     
     class Meta:
         model = ConventionEventRegistration
-        fields = ['id', 'user', 'status', 'status_display', 'created_at']
+        fields = ['id', 'user', 'status', 'status_display', 'comment', 'contact', 'created_at']
 
 
 class RunComputedFieldsMixin:

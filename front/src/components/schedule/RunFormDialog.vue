@@ -282,7 +282,7 @@ async function submit() {
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
       <FormField label="Игра" :error="errors.game" required>
-        <GamePicker ref="gamePicker" v-model="form.game" label="Игра" required :disabled="saving" />
+        <GamePicker ref="gamePicker" v-model="form.game" label="Игра" required creatable :disabled="saving" />
       </FormField>
 
       <div class="run-form__masters" role="group" aria-labelledby="run-form-masters">

@@ -83,16 +83,22 @@ export const runsApi = {
 
   /**
    * Записаться на прогон.
-   * @param {{rolePreference?: 'any'|'female'|'male', isTechnician?: boolean, comment?: string}} [data]
+   * @param {{rolePreference?: 'any'|'female'|'male', isTechnician?: boolean, comment?: string, contact?: string}} [data]
    * @returns {Promise<{registration: object, run: object}>}
    */
-  async register(id, { rolePreference = 'any', isTechnician = false, comment = '' } = {}) {
+  async register(id, { rolePreference = 'any', isTechnician = false, comment = '', contact = '' } = {}) {
     const data = await api.post(`/api/runs/${id}/register/`, {
       role_preference: rolePreference,
       is_technician: isTechnician,
       comment,
+      contact,
     })
     return { registration: normalizeRunRegistration(data.registration), run: normalizeRun(data.run) }
+  },
+
+  /** Контакт в собственной заявке. */
+  setMyContact(id, contact) {
+    return api.post(`/api/runs/${id}/my_contact/`, { contact })
   },
 
   /** Отменить: заявки остаются, записавшиеся видят причину. */

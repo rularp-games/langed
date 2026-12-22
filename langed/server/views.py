@@ -131,6 +131,7 @@ def current_user(request):
             'is_staff': request.user.is_staff,
             # Вошёл по почте и паролю (а не через внешнего провайдера) — может сменить пароль
             'has_password_login': bool(request.session.get(SESSION_PASSWORD_LOGIN)),
+            'last_contact': last_contact(request.user),
         })
     return Response({
         'is_authenticated': False,
@@ -508,6 +509,39 @@ class GameViewSet(viewsets.ModelViewSet):
             )
 
 
+CONTACT_MAX_LENGTH = 200
+
+
+def contact_from(request):
+    """Контакт из тела запроса; None — клиент о нём не спрашивал"""
+    if 'contact' not in request.data:
+        return None
+    contact = str(request.data.get('contact') or '').strip()
+    if len(contact) > CONTACT_MAX_LENGTH:
+        raise ValidationError({'contact': [f'Не длиннее {CONTACT_MAX_LENGTH} символов']})
+    return contact
+
+
+def last_contact(user):
+    """Контакт из последней заявки пользователя — чтобы не вводить его каждый раз"""
+    rows = [
+        model.objects.filter(user=user).exclude(contact=None).exclude(contact='')
+        .order_by('-updated_at').values_list('updated_at', 'contact').first()
+        for model in (Registration, ConventionEventRegistration)
+    ]
+    return max(filter(None, rows), default=(None, ''))[1]
+
+
+def set_own_contact(request, registrations):
+    """Меняет контакт в собственной заявке из queryset registrations"""
+    contact = contact_from(request)
+    if contact is None:
+        raise ValidationError({'contact': ['Укажите контакт']})
+    if not registrations.filter(user=request.user).update(contact=contact, updated_at=timezone.now()):
+        raise NotFound('Заявка не найдена')
+    return Response({'contact': contact})
+
+
 class RunMoved(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = 'Прогон только что изменили. Обновите страницу и попробуйте ещё раз.'
@@ -555,6 +589,7 @@ class RunViewSet(viewsets.ModelViewSet):
     """API для прогонов (просмотр, создание, редактирование)"""
     serializer_class = RunSerializer
     pagination_class = StandardPagination
+    permission_classes = [AllowAny]
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -565,7 +600,8 @@ class RunViewSet(viewsets.ModelViewSet):
         if self.action in ['create', 'update', 'partial_update', 'destroy',
                            'add_master', 'remove_master', 'registrations']:
             return [IsAuthenticated()]
-        return [AllowAny()]
+        # Права действия из @action(permission_classes=…), по умолчанию — чтение для всех
+        return super().get_permissions()
 
     def check_object_permissions(self, request, obj):
         """Проверяем, что пользователь — мастер прогона, организатор проведения/конвента или staff"""
@@ -871,7 +907,8 @@ class RunViewSet(viewsets.ModelViewSet):
             role_preference=role_preference,
             is_technician=is_technician,
             status=registration_status,
-            comment=comment
+            comment=comment,
+            contact=contact_from(request)
         )
         
         return Response({
@@ -879,6 +916,12 @@ class RunViewSet(viewsets.ModelViewSet):
             'run': RunSerializer(run, context={'request': request}).data
         }, status=status.HTTP_201_CREATED)
     
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
+    def my_contact(self, request, pk=None):
+        """Указать или изменить контакт в собственной заявке"""
+        return set_own_contact(request, self.locked_run().registrations)
+
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     @transaction.atomic
     def unregister(self, request, pk=None):
@@ -1276,6 +1319,7 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
     """API для проведений конвентов (просмотр, создание, редактирование)"""
     serializer_class = ConventionEventSerializer
     pagination_class = StandardPagination
+    permission_classes = [AllowAny]
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -1285,7 +1329,8 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy', 'registrations']:
             return [IsAuthenticated()]
-        return [AllowAny()]
+        # Права действия из @action(permission_classes=…), по умолчанию — чтение для всех
+        return super().get_permissions()
     
     def check_object_permissions(self, request, obj):
         """Проверяем, что пользователь — организатор проведения/конвента или staff"""
@@ -1753,7 +1798,8 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
             convention_event=event,
             user=request.user,
             status='pending',
-            comment=comment
+            comment=comment,
+            contact=contact_from(request)
         )
         
         return Response({
@@ -1763,6 +1809,12 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
             'message': 'Заявка отправлена и ожидает подтверждения организатором'
         }, status=status.HTTP_201_CREATED)
     
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @transaction.atomic
+    def my_contact(self, request, pk=None):
+        """Указать или изменить контакт в собственной заявке"""
+        return set_own_contact(request, self.locked_event().event_registrations)
+
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     @transaction.atomic
     def unregister(self, request, pk=None):

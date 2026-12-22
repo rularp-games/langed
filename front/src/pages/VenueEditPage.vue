@@ -8,6 +8,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import { useAuthStore } from '@/stores/auth'
 import CitySelect from '@/components/CitySelect.vue'
 import UserPicker from '@/components/UserPicker.vue'
@@ -54,6 +55,7 @@ const cityDialogOpen = ref(false)
 
 // Владелец: администратор может завести площадку для другого или передать её. null — не меняли.
 const newOwner = ref(null)
+const unsaved = useUnsavedChanges(() => [form, newOwner.value?.id ?? null])
 const owner = computed(() => newOwner.value ?? venue.value?.owner ?? (isEdit.value ? null : auth.user))
 
 // Форму заполняем один раз: повторная загрузка (вход/выход) не должна стирать введённое.
@@ -68,6 +70,7 @@ watch(venue, (value) => {
     description: value.description,
     capacity: value.capacity ?? '',
   })
+  unsaved.reset()
 })
 
 function onCityCreated(city) {
@@ -128,6 +131,7 @@ async function submit() {
   try {
     const saved = isEdit.value ? await venuesApi.update(props.id, data) : await venuesApi.create(data)
     toast.success(isEdit.value ? 'Площадка сохранена' : 'Площадка добавлена')
+    unsaved.release()
     router.push({ name: 'venue', params: { id: saved.id } })
   } catch (err) {
     applyError(err)

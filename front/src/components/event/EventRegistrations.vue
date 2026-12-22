@@ -7,6 +7,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { useInboxStore } from '@/stores/inbox'
 import { formatTimestamp } from '@/utils/datetime'
+import ContactLink from '@/components/ContactLink.vue'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
@@ -146,10 +147,10 @@ async function saveComment() {
     replace(
       await eventsApi.updateRegistration(props.eventId, commenting.value.id, { adminComment: commentText.value.trim() }),
     )
-    toast.success('Комментарий сохранён')
+    toast.success('Заметка сохранена')
     commenting.value = null
   } catch (err) {
-    toast.apiError(err, 'Не удалось сохранить комментарий')
+    toast.apiError(err, 'Не удалось сохранить заметку')
   } finally {
     commentSaving.value = false
   }
@@ -190,14 +191,15 @@ async function saveComment() {
             <tr v-for="item in rows" :key="item.id">
               <th scope="row" class="eregs__user">
                 {{ item.user.displayName }}
-                <span v-if="item.user.username && item.user.username !== item.user.displayName" class="eregs__username">
+                <span v-if="item.contact" class="eregs__username"><ContactLink :text="item.contact" /></span>
+                <span v-else-if="item.user.username && item.user.username !== item.user.displayName" class="eregs__username">
                   {{ item.user.username }}
                 </span>
               </th>
               <td class="eregs__comment">
                 <p v-if="item.comment" class="prose">{{ item.comment }}</p>
                 <p v-if="item.adminComment" class="eregs__admin prose">
-                  <span class="eregs__admin-label">Организатор:</span> {{ item.adminComment }}
+                  <span class="eregs__admin-label">Заметка:</span> {{ item.adminComment }}
                 </p>
               </td>
               <td class="eregs__date">{{ formatTimestamp(item.createdAt) }}</td>
@@ -240,8 +242,8 @@ async function saveComment() {
                     size="sm"
                     variant="ghost"
                     icon-only
-                    :aria-label="`Комментарий организатора: ${item.user.displayName}`"
-                    title="Комментарий организатора"
+                    :aria-label="`Заметка организаторов: ${item.user.displayName}`"
+                    title="Заметка организаторов"
                     @click="openComment(item)"
                   >
                     <MessageSquare :size="14" aria-hidden="true" />
@@ -254,11 +256,11 @@ async function saveComment() {
       </div>
     </template>
 
-    <AppDialog v-model:open="commentOpen" title="Комментарий организатора" :dismissible="!commentSaving">
+    <AppDialog v-model:open="commentOpen" title="Заметка организаторов" :dismissible="!commentSaving">
       <form id="ereg-comment-form" novalidate @submit.prevent="saveComment">
         <FormField
-          :label="`Для участника: ${commenting?.user.displayName ?? ''}`"
-          hint="Участник увидит комментарий рядом со своей заявкой"
+          :label="`Об участнике: ${commenting?.user.displayName ?? ''}`"
+          hint="Видна только организаторам, участник её не увидит"
         >
           <AppTextarea v-model="commentText" rows="3" autofocus />
         </FormField>

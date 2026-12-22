@@ -8,6 +8,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import { withUrlScheme } from '@/utils/format'
 import { AGE_RATINGS, DEFAULT_GAME_KIND, GAME_KINDS, safeHref } from '@/utils/game'
 import PosterField from '@/components/game/PosterField.vue'
@@ -76,6 +77,7 @@ const { errors, validate, recheck } = useFormErrors(form, {
 const formError = ref('')
 const saving = ref(false)
 const formEl = ref(null)
+const unsaved = useUnsavedChanges(() => [form, posterFile.value?.name ?? null, posterRemoved.value])
 
 /** Число состава в поле формы: null (не указано) — пустое поле, 0 — ноль. */
 const countField = (value) => (value === null || value === undefined ? '' : Number(value))
@@ -105,6 +107,7 @@ watch(game, (value) => {
   })
   posterFile.value = null
   posterRemoved.value = false
+  unsaved.reset()
 })
 
 /** Целое неотрицательное число, null — пусто, NaN — введено не число. */
@@ -207,6 +210,7 @@ async function submit() {
       ? await gamesApi.update(props.id, payload())
       : await gamesApi.create(payload())
     toast.success(isEdit.value ? 'Игра сохранена' : 'Игра добавлена в каталог')
+    unsaved.release()
     router.push({ name: 'game', params: { id: saved.id } })
   } catch (err) {
     applyError(err)
