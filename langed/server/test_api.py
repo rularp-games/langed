@@ -1425,7 +1425,7 @@ class UserSearchTests(ApiTestCase):
             sorted(u['username'] for u in response.data), ['conv_organizer', 'organizer']
         )
         for user in response.data:
-            self.assertEqual(set(user), {'id', 'username', 'display_name'})
+            self.assertEqual(set(user), {'id', 'username', 'display_name', 'is_pending'})
         self.login(self.staff)
         response = self.client.get('/api/users/search/?q=organizer')
         emails = {u['username']: u['email'] for u in response.data}

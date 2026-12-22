@@ -33,6 +33,8 @@ _private.OIDC_OP_USER_ENDPOINT = f'{_OIDC_BASE}/userinfo'
 _private.OIDC_OP_JWKS_ENDPOINT = f'{_OIDC_BASE}/certs'
 _private.OIDC_OP_LOGOUT_ENDPOINT = f'{_OIDC_BASE}/logout'
 _private.SITE_URL = 'http://testserver'
+# Keycloak в тестах нет: тесты привязки ВКонтакте включают провайдера сами
+_private.VK_IDP_ALIAS = ''
 _private.CSRF_TRUSTED_ORIGINS = ['http://testserver']
 _private.SESSION_COOKIE_SECURE = False
 _private.CSRF_COOKIE_SECURE = False

@@ -8,7 +8,9 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
 import CitySelect from '@/components/CitySelect.vue'
+import UserPicker from '@/components/UserPicker.vue'
 import CityDialog from '@/components/venue/CityDialog.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -19,6 +21,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import FormField from '@/components/ui/FormField.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import UserChip from '@/components/ui/UserChip.vue'
 
 const props = defineProps({
   /** Идентификатор площадки; не задан — создание новой. */
@@ -27,6 +30,7 @@ const props = defineProps({
 
 const router = useRouter()
 const toast = useToast()
+const auth = useAuthStore()
 const isEdit = computed(() => Boolean(props.id))
 
 const { data: venue, error: loadError, reload } = useAsyncData(
@@ -47,6 +51,10 @@ const formError = ref('')
 const saving = ref(false)
 const formEl = ref(null)
 const cityDialogOpen = ref(false)
+
+// Владелец: администратор может завести площадку для другого или передать её. null — не меняли.
+const newOwner = ref(null)
+const owner = computed(() => newOwner.value ?? venue.value?.owner ?? (isEdit.value ? null : auth.user))
 
 // Форму заполняем один раз: повторная загрузка (вход/выход) не должна стирать введённое.
 let filledFor = null
@@ -116,6 +124,7 @@ async function submit() {
     description: form.description.trim(),
     capacity: form.capacity === '' || form.capacity === null ? null : Number(form.capacity),
   }
+  if (newOwner.value) data.ownerId = newOwner.value.id
   try {
     const saved = isEdit.value ? await venuesApi.update(props.id, data) : await venuesApi.create(data)
     toast.success(isEdit.value ? 'Площадка сохранена' : 'Площадка добавлена')
@@ -201,6 +210,24 @@ async function submit() {
           <AppTextarea v-model="form.description" rows="6" />
         </FormField>
 
+        <FormField
+          v-if="auth.user?.isStaff"
+          label="Владелец"
+          hint="Правит площадку и её помещения. Видно только администраторам."
+        >
+          <div class="venue-form__owner">
+            <UserChip v-if="owner" :name="owner.displayName" />
+            <span v-else class="venue-form__note">Не указан</span>
+            <UserPicker
+              label="Передать другому"
+              placeholder="Передать другому: имя или ссылка ВКонтакте"
+              :exclude="owner ? [owner.id] : []"
+              :disabled="saving"
+              @select="newOwner = $event"
+            />
+          </div>
+        </FormField>
+
         <p v-if="!isEdit" class="venue-form__note">Помещения можно будет добавить на странице площадки после сохранения.</p>
 
         <div class="venue-form__actions">
@@ -245,6 +272,11 @@ async function submit() {
 }
 .venue-form__add-city:hover {
   text-decoration: underline;
+}
+.venue-form__owner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .venue-form__note {
   color: var(--text-muted);

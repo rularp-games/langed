@@ -696,6 +696,33 @@ class KeycloakIdentity(models.Model):
         return f'{self.user.username} ({self.sub})'
 
 
+class VkAccount(models.Model):
+    """
+    VK ID пользователя. У заведённых заранее его указывает администратор, у остальных
+    он запоминается при входе. По нему пользователь при первом входе получает свои объекты.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='vk_account',
+        verbose_name='Пользователь'
+    )
+    vk_id = models.PositiveBigIntegerField(
+        unique=True,
+        verbose_name='VK ID',
+        help_text='Число из адреса профиля: vk.com/id123456 → 123456'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата привязки')
+
+    class Meta:
+        verbose_name = 'Аккаунт ВКонтакте'
+        verbose_name_plural = 'Аккаунты ВКонтакте'
+
+    def __str__(self):
+        return f'{self.user.username} (id{self.vk_id})'
+
+
 # Регистрация моделей для аудита (логирование изменений)
 auditlog.register(Region)
 auditlog.register(City)
@@ -709,3 +736,4 @@ auditlog.register(Run, m2m_fields={'masters', 'rooms'})
 auditlog.register(CommonEvent)
 auditlog.register(Registration)
 auditlog.register(ConventionEventRegistration)
+auditlog.register(VkAccount)
