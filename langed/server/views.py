@@ -75,6 +75,7 @@ from .sorting import by_sort_name
 from .pagination import StandardPagination
 
 TIME_CHOICES = ('upcoming', 'past', 'all')
+ROLE_CHOICES = ('master', 'player')
 GAME_KINDS = tuple(choice for choice, _ in Game.KIND_CHOICES)
 
 
@@ -84,6 +85,15 @@ def active_registrations_count():
         Registration.objects.filter(status__in=['confirmed', 'pending'], is_technician=False),
         'run'
     )
+
+
+def run_registration_counts():
+    """Аннотации счётчиков заявок прогона для списков и расписания"""
+    return {
+        '_registered_count': active_registrations_count(),
+        '_confirmed_count': count_subquery(Registration.objects.filter(status='confirmed', is_technician=False), 'run'),
+        '_pending_count': count_subquery(Registration.objects.filter(status='pending'), 'run'),
+    }
 
 
 def event_organizer_exists(user, event_ref, convention_ref):
@@ -205,6 +215,24 @@ def search_users(request):
         results.append(result)
     
     return Response(results)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def pending_registrations(request):
+    """
+    Сколько заявок ждут ответа пользователя: runs — на предстоящие прогоны, которые он ведёт,
+    events — на незавершённые проведения, которые он организует. Администратору чужие не считаем.
+    """
+    runs = Registration.objects.filter(
+        status='pending', run__date__gte=timezone.now(),
+        run__in=Run.masters.through.objects.filter(user=request.user).values('run_id'),
+    ).count()
+    events = ConventionEventRegistration.objects.filter(
+        status='pending', convention_event__date_end__gte=timezone.localdate(),
+        convention_event__in=organized_events(request.user).values('pk'),
+    ).count()
+    return Response({'runs': runs, 'events': events})
 
 
 @api_view(['GET'])
@@ -532,7 +560,7 @@ class RunViewSet(viewsets.ModelViewSet):
         user = self.request.user
         # В списке тексты игры не нужны, счётчик мест считаем подзапросом
         queryset = queryset.defer('game__announcement', 'game__red_flags').annotate(
-            _registered_count=active_registrations_count()
+            **run_registration_counts()
         )
         if user.is_authenticated:
             # Собственная регистрация пользователя — одним запросом на всю страницу
@@ -575,14 +603,15 @@ class RunViewSet(viewsets.ModelViewSet):
         if master_id is not None:
             queryset = queryset.filter(masters__id=master_id)
 
-        # Прогоны, где текущий пользователь мастер или имеет регистрацию
+        # Прогоны, где текущий пользователь мастер или имеет регистрацию;
+        # ?role=master или ?role=player оставляет только одно из двух
         if bool_param(self.request, 'mine'):
             if not user.is_authenticated:
                 return queryset.none()
-            queryset = queryset.filter(
-                Q(pk__in=Run.masters.through.objects.filter(user_id=user.id).values('run_id')) |
-                Q(pk__in=Registration.objects.filter(user=user).values('run_id'))
-            )
+            as_master = Q(pk__in=Run.masters.through.objects.filter(user_id=user.id).values('run_id'))
+            as_player = Q(pk__in=Registration.objects.filter(user=user).values('run_id'))
+            role = choice_param(self.request, 'role', ROLE_CHOICES, None)
+            queryset = queryset.filter({'master': as_master, 'player': as_player}.get(role, as_master | as_player))
 
         # Фильтр по времени: upcoming (предстоящие, по умолчанию), past (прошедшие), all (все)
         time_filter = choice_param(self.request, 'time', TIME_CHOICES, 'upcoming')
@@ -1185,7 +1214,7 @@ class ConventionEventViewSet(viewsets.ModelViewSet):
             runs_queryset = runs_queryset.select_related('city').prefetch_related(
                 'masters',
                 Prefetch('rooms', queryset=Room.objects.select_related('venue'))
-            ).annotate(_registered_count=active_registrations_count())
+            ).annotate(**run_registration_counts())
 
         return queryset.prefetch_related(
             Prefetch('scheduled_runs', queryset=runs_queryset.order_by('date', 'id')),

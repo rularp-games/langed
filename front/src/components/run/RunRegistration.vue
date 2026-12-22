@@ -5,7 +5,7 @@ import { useAuthDialog } from '@/composables/useAuthDialog'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { ROLE_PREFERENCES, runAvailability, runSeatsLabel } from '@/utils/registration'
+import { ROLE_PREFERENCES, pendingLabel, runAvailability, runSeatsLabel } from '@/utils/registration'
 import { plural } from '@/utils/format'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -48,6 +48,12 @@ const asksRole = computed(() => {
   return Boolean(game && (game.femaleRolesMax || game.femaleRolesMin || game.maleRolesMax || game.maleRolesMin))
 })
 const asksTechnician = computed(() => Number(props.run.game?.technicians) > 0)
+
+const pending = computed(() =>
+  props.run.canManageRegistrations && availability.value.key !== 'past'
+    ? pendingLabel(props.run.pendingRegistrationsCount)
+    : '',
+)
 
 const formOpen = ref(false)
 const form = reactive({ rolePreference: 'any', isTechnician: false, comment: '' })
@@ -157,6 +163,12 @@ async function cancel() {
     <p v-if="availability.key !== 'past' && seats" class="signup__seats">
       {{ seats }}<template v-if="free"> · {{ free }}</template>
     </p>
+
+    <!-- Заявки игроков стоят внизу страницы — мастеру сразу видно, что они ждут. -->
+    <AppAlert v-if="pending" tone="warning">
+      {{ pending }}.
+      <RouterLink :to="{ hash: '#run-registrations-title' }">Ответить</RouterLink>
+    </AppAlert>
 
     <!-- Моя заявка -->
     <div v-if="mine" class="signup__mine">

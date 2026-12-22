@@ -7,7 +7,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useToast } from '@/composables/useToast'
-import { groupEditions, parseAuthorsText } from '@/utils/authors'
+import { groupEditions, mergeAuthors, parseAuthorsText } from '@/utils/authors'
 import { gameFacts, gameKind, safeHref } from '@/utils/game'
 import AuthorsText from '@/components/game/AuthorsText.vue'
 import GameRuns from '@/components/game/GameRuns.vue'
@@ -41,12 +41,14 @@ const kind = computed(() => gameKind(game.value?.kind))
 const sourceHref = computed(() => safeHref(game.value?.sourceUrl))
 // «Авторы текстом» из импорта: строка авторов, ведущие по выпускам конвентов и прочий текст.
 const authorsInfo = computed(() => parseAuthorsText(game.value?.authorsText))
+// Привязанный автор остаётся и в тексте — показываем его один раз.
+const people = computed(() => mergeAuthors(game.value?.creators ?? [], authorsInfo.value.authors))
 const hasTextAuthors = computed(() =>
-  Boolean(authorsInfo.value.authors.length || authorsInfo.value.authorsText || authorsInfo.value.rest),
+  Boolean(people.value.authors.length || authorsInfo.value.authorsText || authorsInfo.value.rest),
 )
 const authorsTitle = computed(() => {
-  const { authors, authorsText, rest } = authorsInfo.value
-  return (game.value?.creators.length ?? 0) + authors.length === 1 && !authorsText && !rest ? 'Автор' : 'Авторы'
+  const { authorsText, rest } = authorsInfo.value
+  return people.value.creators.length + people.value.authors.length === 1 && !authorsText && !rest ? 'Автор' : 'Авторы'
 })
 // Выпуски с одинаковыми ведущими — одной строкой, чтобы одно имя не повторялось много раз.
 const hostGroups = computed(() =>
@@ -200,7 +202,7 @@ async function removeGame() {
             <!-- Сначала пользователи портала (могут редактировать игру), затем авторы текстом. -->
             <PeopleEditor
               v-if="game.creators.length || game.canEdit"
-              :people="game.creators"
+              :people="people.creators"
               :editable="game.canEdit"
               :min="1"
               :add="addCreator"
@@ -214,7 +216,7 @@ async function removeGame() {
               class="game__authors-text"
               :class="{ 'game__authors-text--after': game.creators.length || game.canEdit }"
             >
-              <PersonLinks v-if="authorsInfo.authors.length" :people="authorsInfo.authors" />
+              <PersonLinks v-if="people.authors.length" :people="people.authors" />
               <AuthorsText v-if="authorsInfo.authorsText" :text="authorsInfo.authorsText" />
               <AuthorsText v-if="authorsInfo.rest" :text="authorsInfo.rest" />
             </div>

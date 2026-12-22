@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { ExternalLink, Trash2 } from '@lucide/vue'
+import { ExternalLink, Trash2, X } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { eventsApi } from '@/api/events'
 import { useFormErrors } from '@/composables/useFormErrors'
@@ -9,6 +9,8 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDate, formatDuration, dateKey } from '@/utils/datetime'
 import { formatRange } from '@/utils/format'
 import GamePicker from '@/components/GamePicker.vue'
+import UserPicker from '@/components/UserPicker.vue'
+import UserChip from '@/components/ui/UserChip.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppCheckbox from '@/components/ui/AppCheckbox.vue'
@@ -58,12 +60,12 @@ const form = reactive({
   roomIds: [],
   maxPlayers: '',
   registrationOpen: true,
-  asMaster: false,
+  masters: [],
 })
 // Ошибка сервера по дате приходит в поле «День», но относится и ко времени начала.
 const { errors, validate, recheck, reset: resetErrors } = useFormErrors(form, {
   check,
-  fields: { day: ['day', 'time'], rooms: 'roomIds' },
+  fields: { day: ['day', 'time'], rooms: 'roomIds', masters: () => form.masters.length },
 })
 const formError = ref('')
 const saving = ref(false)
@@ -98,6 +100,7 @@ watch(
         roomIds: run.rooms.map((room) => room.id),
         maxPlayers: run.maxPlayers ?? '',
         registrationOpen: run.registrationOpen,
+        masters: [...run.masters],
       })
     } else {
       const preset = props.preset ?? {}
@@ -109,7 +112,7 @@ watch(
         roomIds: preset.roomId && preset.roomId !== NO_ROOM ? [preset.roomId] : [],
         maxPlayers: '',
         registrationOpen: true,
-        asMaster: false,
+        masters: [],
       })
     }
     resetErrors()
@@ -141,14 +144,17 @@ const playersHint = computed(() => {
 const mixedVenues = computed(() => new Set(roomOptions.value.map((room) => room.venueId ?? null)).size > 1)
 const roomLabel = (room) => (mixedVenues.value && room.venueName ? `${room.name} — ${room.venueName}` : room.name)
 
-/**
- * Мастера прогона для проверки пересечений: у существующего — назначенные (они меняются на странице
- * прогона), у нового — сам организатор, если отметил «Я веду этот прогон».
- */
-const draftMasters = computed(() => {
-  if (props.run) return props.run.masters
-  return form.asMaster && auth.user ? [{ id: auth.user.id, displayName: auth.user.displayName }] : []
-})
+const iAmMaster = computed(() => form.masters.some((master) => master.id === auth.user?.id))
+
+function addMaster(user) {
+  if (!form.masters.some((master) => master.id === user.id)) {
+    form.masters.push({ id: user.id, displayName: user.displayName })
+  }
+}
+
+function removeMaster(master) {
+  form.masters = form.masters.filter((item) => item.id !== master.id)
+}
 
 /**
  * Пересечения по помещениям и мастерам с уже загруженным расписанием — предупреждение до сохранения,
@@ -161,7 +167,7 @@ const conflicts = computed(() => {
     dateLocal: toLocalDateTime(form.day, timeMinutes.value),
     duration: durationNumber.value,
     rooms: roomOptions.value.filter((room) => form.roomIds.includes(room.id)),
-    masters: draftMasters.value,
+    masters: form.masters,
   })
   return [
     ...rooms.map(({ run, room }) => ({
@@ -191,6 +197,17 @@ function check() {
   return result
 }
 
+/**
+ * Состав мастеров отправляем, только если его меняли в этом диалоге: иначе сохранение, например,
+ * длительности сняло бы мастера, которого успел добавить другой организатор.
+ */
+function changedMasterIds() {
+  const ids = form.masters.map((master) => master.id)
+  const before = new Set((props.run?.masters ?? []).map((master) => master.id))
+  const same = ids.length === before.size && ids.every((id) => before.has(id))
+  return same ? undefined : ids
+}
+
 function payload() {
   return {
     gameId: form.game.id,
@@ -199,7 +216,7 @@ function payload() {
     roomIds: form.roomIds,
     maxPlayers: form.maxPlayers === '' || form.maxPlayers === null ? null : Number(form.maxPlayers),
     registrationOpen: form.registrationOpen,
-    asMaster: form.asMaster,
+    masterIds: changedMasterIds(),
   }
 }
 
@@ -216,6 +233,7 @@ function applyError(err) {
       duration: err.field('duration'),
       rooms: err.field('roomIds'),
       maxPlayers: err.field('maxPlayers'),
+      masters: err.field('masterIds'),
     }
   }
   if (!Object.values(errors.value).some(Boolean)) formError.value = err.detail
@@ -266,6 +284,38 @@ async function submit() {
         <GamePicker ref="gamePicker" v-model="form.game" label="Игра" required :disabled="saving" />
       </FormField>
 
+      <div class="run-form__masters" role="group" aria-labelledby="run-form-masters">
+        <div class="run-form__masters-head">
+          <span id="run-form-masters" class="run-form__label">Мастера</span>
+          <button v-if="!iAmMaster" type="button" class="run-form__add-me" :disabled="saving" @click="addMaster(auth.user)">
+            Я веду этот прогон
+          </button>
+        </div>
+        <ul v-if="form.masters.length" class="run-form__master-list">
+          <li v-for="master in form.masters" :key="master.id">
+            <UserChip :name="master.displayName" />
+            <button
+              type="button"
+              class="run-form__master-remove"
+              :aria-label="`Убрать мастера: ${master.displayName}`"
+              :disabled="saving"
+              @click="removeMaster(master)"
+            >
+              <X :size="16" aria-hidden="true" />
+            </button>
+          </li>
+        </ul>
+        <p v-else class="run-form__note">Пока мастеров нет, прогоном управляют организаторы.</p>
+        <UserPicker
+          label="Добавить мастера"
+          placeholder="Добавить мастера"
+          :exclude="form.masters.map((master) => master.id)"
+          :disabled="saving"
+          @select="addMaster"
+        />
+        <p v-if="errors.masters" class="run-form__error" role="alert">{{ errors.masters }}</p>
+      </div>
+
       <div class="run-form__row">
         <FormField label="День" :error="errors.day" required>
           <AppSelect v-model="form.day" :options="dayOptions" />
@@ -307,19 +357,12 @@ async function submit() {
       </div>
 
       <p v-if="isEdit" class="run-form__note">
-        Мастера и заявки игроков — на
+        Заявки игроков — на
         <RouterLink :to="{ name: 'run', params: { id: run.id } }" class="run-form__link">
           странице прогона
           <ExternalLink :size="14" aria-hidden="true" />
         </RouterLink>
       </p>
-      <div v-else>
-        <AppCheckbox v-model="form.asMaster">Я веду этот прогон</AppCheckbox>
-        <p class="run-form__note run-form__note--below">
-          Отметьте, если сами будете мастером. Других мастеров можно назначить на странице прогона после сохранения;
-          пока мастеров нет, прогоном управляют организаторы.
-        </p>
-      </div>
     </form>
 
     <template #footer>
@@ -336,6 +379,55 @@ async function submit() {
 </template>
 
 <style scoped>
+.run-form__masters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.run-form__masters-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.run-form__label {
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+.run-form__add-me {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+}
+.run-form__master-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+.run-form__master-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.run-form__master-remove {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-subtle);
+}
+.run-form__master-remove:hover {
+  background: var(--surface-hover);
+  color: var(--danger-text);
+}
 .run-form {
   display: flex;
   flex-direction: column;
@@ -373,9 +465,6 @@ async function submit() {
 .run-form__note {
   color: var(--text-muted);
   font-size: var(--text-sm);
-}
-.run-form__note--below {
-  margin-top: var(--space-1);
 }
 .run-form__link {
   display: inline-flex;

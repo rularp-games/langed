@@ -35,10 +35,21 @@ export function runAvailability(run) {
   return { key: 'open', tone: 'success', label: 'Запись открыта', canRegister: true }
 }
 
-/** «Занято 3 из 10» либо '' — если лимит неизвестен. */
+/**
+ * «Подтверждено 3 из 10 · на рассмотрении 2» либо '' — если лимит неизвестен. Ожидающие заявки
+ * тоже держат место, но участие ещё не подтверждено — показываем их отдельно.
+ */
 export function runSeatsLabel(run) {
   if (!run.effectiveMaxPlayers) return ''
-  return `Занято ${run.registeredCount} из ${run.effectiveMaxPlayers}`
+  const waiting = run.registeredCount - run.confirmedCount
+  const label = `Подтверждено ${run.confirmedCount} из ${run.effectiveMaxPlayers}`
+  return waiting > 0 ? `${label} · на рассмотрении ${waiting}` : label
+}
+
+/** «2 заявки ждут ответа» либо '' — для мастеров и организаторов. */
+export function pendingLabel(count) {
+  if (!count) return ''
+  return `${count} ${plural(count, ['заявка ждёт', 'заявки ждут', 'заявок ждут'])} ответа`
 }
 
 /** Состояние регистрации на проведение конвента: {key: past|closed|full|open, tone, label, canRegister}. */

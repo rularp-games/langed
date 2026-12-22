@@ -4,6 +4,7 @@ import { Check, MessageSquare, RotateCcw, X } from '@lucide/vue'
 import { eventsApi } from '@/api/events'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useToast } from '@/composables/useToast'
+import { useInboxStore } from '@/stores/inbox'
 import { formatTimestamp } from '@/utils/datetime'
 import RegistrationStatusBadge from '@/components/RegistrationStatusBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -28,6 +29,7 @@ const props = defineProps({
 const emit = defineEmits(['changed'])
 
 const toast = useToast()
+const inbox = useInboxStore()
 const { data, error, reload } = useAsyncData((signal) => eventsApi.registrations(props.eventId, { signal }), {
   watch: () => props.eventId,
 })
@@ -75,6 +77,7 @@ async function setStatus(registration, status) {
   try {
     replace(await eventsApi.updateRegistration(props.eventId, registration.id, { status }))
     emit('changed')
+    inbox.refresh()
   } catch (err) {
     toast.apiError(err, 'Не удалось изменить статус заявки')
   } finally {

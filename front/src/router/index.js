@@ -91,7 +91,11 @@ const router = createRouter({
   routes,
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
-    if (to.hash) return { el: to.hash }
+    if (to.hash) {
+      // scroll-margin-top (отступ под закреплённую шапку) роутер сам не учитывает.
+      const target = document.getElementById(to.hash.slice(1))
+      return { el: to.hash, top: target ? Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0 : 0 }
+    }
     // Ввод в поиске меняет только query — страницу не дёргаем; смена страницы списка — наверх.
     if (to.path === from.path && to.query.page === from.query.page) return false
     return { top: 0 }

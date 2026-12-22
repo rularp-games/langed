@@ -195,6 +195,21 @@ class RunCountersMixin:
         """Количество зарегистрированных игроков"""
         return self._registered(obj)
 
+    def _count(self, obj, name, **filters):
+        """Счётчик заявок: из аннотации _<name> (в списках) либо запросом"""
+        count = getattr(obj, f'_{name}', None)
+        return obj.registrations.filter(**filters).count() if count is None else count
+
+    def get_confirmed_count(self, obj):
+        """Подтверждённые игроки (без игротехников)"""
+        return self._count(obj, 'confirmed_count', status='confirmed', is_technician=False)
+
+    def get_pending_registrations_count(self, obj):
+        """Заявки, ждущие ответа мастера; None — пользователь ими не управляет"""
+        if not can_manage_run_registrations(get_request_user(self), obj):
+            return None
+        return self._count(obj, 'pending_count', status='pending')
+
     def get_available_slots(self, obj):
         """Количество свободных мест (None — лимита нет)"""
         max_players = obj.get_max_players()
@@ -584,6 +599,13 @@ class ScheduleRunSerializer(RunCountersMixin, serializers.ModelSerializer):
     )
     game_name = serializers.CharField(source='game.name', read_only=True)
     masters = UserPublicSerializer(many=True, read_only=True)
+    master_ids = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active=True),
+        source='masters',
+        write_only=True,
+        many=True,
+        required=False
+    )
     rooms = RoomBriefSerializer(many=True, read_only=True)
     room_ids = serializers.PrimaryKeyRelatedField(
         queryset=Room.objects.all(),
@@ -597,6 +619,8 @@ class ScheduleRunSerializer(RunCountersMixin, serializers.ModelSerializer):
     # Используем NaiveDateTimeField чтобы DRF не добавлял UTC автоматически
     date = NaiveDateTimeField()
     registered_count = serializers.SerializerMethodField()
+    confirmed_count = serializers.SerializerMethodField()
+    pending_registrations_count = serializers.SerializerMethodField()
     available_slots = serializers.SerializerMethodField()
     is_full = serializers.SerializerMethodField()
     effective_max_players = serializers.SerializerMethodField()
@@ -606,11 +630,11 @@ class ScheduleRunSerializer(RunCountersMixin, serializers.ModelSerializer):
     class Meta:
         model = Run
         fields = [
-            'id', 'game', 'game_id', 'game_name', 'masters', 
+            'id', 'game', 'game_id', 'game_name', 'masters', 'master_ids',
             'date', 'date_local', 'duration', 'city_timezone',
             'rooms', 'room_ids',
             'max_players', 'registration_open',
-            'registered_count', 'available_slots', 'is_full', 
+            'registered_count', 'confirmed_count', 'pending_registrations_count', 'available_slots', 'is_full',
             'effective_max_players', 'can_edit', 'can_manage_registrations'
         ]
         read_only_fields = ['id', 'masters', 'can_edit', 'can_manage_registrations']
@@ -1098,6 +1122,8 @@ class RunListSerializer(RunComputedFieldsMixin, RunCountersMixin, serializers.Mo
     convention_name = serializers.SerializerMethodField()
     date_local = serializers.SerializerMethodField()
     registered_count = serializers.SerializerMethodField()
+    confirmed_count = serializers.SerializerMethodField()
+    pending_registrations_count = serializers.SerializerMethodField()
     available_slots = serializers.SerializerMethodField()
     is_full = serializers.SerializerMethodField()
     current_user_registration = serializers.SerializerMethodField()
@@ -1113,7 +1139,7 @@ class RunListSerializer(RunComputedFieldsMixin, RunCountersMixin, serializers.Mo
             'rooms', 'venue_name',
             'convention_event', 'convention_name',
             'max_players', 'registration_open',
-            'registered_count', 'available_slots', 'is_full',
+            'registered_count', 'confirmed_count', 'pending_registrations_count', 'available_slots', 'is_full',
             'current_user_registration', 'effective_max_players',
             'can_edit', 'can_manage_registrations'
         ]
@@ -1159,6 +1185,8 @@ class RunSerializer(RunComputedFieldsMixin, RunCountersMixin, serializers.ModelS
     # Поля регистрации
     registrations = serializers.SerializerMethodField()
     registered_count = serializers.SerializerMethodField()
+    confirmed_count = serializers.SerializerMethodField()
+    pending_registrations_count = serializers.SerializerMethodField()
     available_slots = serializers.SerializerMethodField()
     is_full = serializers.SerializerMethodField()
     current_user_registration = serializers.SerializerMethodField()
@@ -1173,7 +1201,8 @@ class RunSerializer(RunComputedFieldsMixin, RunCountersMixin, serializers.ModelS
             'rooms', 'room_ids', 'venue_name',
             'convention_event', 'convention_event_id', 'convention_name',
             'max_players', 'registration_open',
-            'registrations', 'registered_count', 'available_slots', 'is_full',
+            'registrations', 'registered_count', 'confirmed_count', 'pending_registrations_count',
+            'available_slots', 'is_full',
             'current_user_registration', 'effective_max_players',
             'can_edit', 'can_manage_registrations', 'created_at', 'updated_at'
         ]

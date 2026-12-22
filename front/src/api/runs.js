@@ -24,12 +24,14 @@ export function runPayload(data) {
 export const runsApi = {
   /**
    * @param {{page?, pageSize?, time?: 'upcoming'|'past'|'all', city?: number, game?: number,
-   *          event?: number, master?: number, standalone?: boolean, mine?: boolean}} [filters]
+   *          event?: number, master?: number, standalone?: boolean, mine?: boolean,
+   *          role?: 'master'|'player'}} [filters]
+   *   role уточняет mine: только прогоны, которые веду, или только те, куда записан.
    *   time по умолчанию 'upcoming' (ближайшие первыми); past/all — недавние первыми.
    * @returns {Promise<{count:number, hasNext:boolean, hasPrevious:boolean, items:object[]}>}
    */
   async list(filters = {}, options) {
-    const { page = 1, pageSize = 24, time = 'upcoming', city, game, event, master, standalone, mine } = filters
+    const { page = 1, pageSize = 24, time = 'upcoming', city, game, event, master, standalone, mine, role } = filters
     const data = await api.get('/api/runs/', {
       ...options,
       params: {
@@ -42,6 +44,7 @@ export const runsApi = {
         master,
         standalone: standalone ? 1 : undefined,
         mine: mine ? 1 : undefined,
+        role,
       },
     })
     return normalizePage(data, normalizeRun)

@@ -20,7 +20,7 @@ import UserPicker from './UserPicker.vue'
  *   />
  */
 const props = defineProps({
-  /** [{id, displayName}] */
+  /** [{id, displayName, href?}] */
   people: { type: Array, required: true },
   /** false — только просмотр (без поля поиска и кнопок удаления). */
   editable: Boolean,
@@ -76,7 +76,7 @@ async function onRemove(person) {
   <div class="people">
     <ul v-if="people.length" class="people__list">
       <li v-for="person in people" :key="person.id" class="people__item">
-        <UserChip :name="person.displayName" />
+        <UserChip :name="person.displayName" :href="person.href" />
         <template v-if="editable && remove && people.length > min">
           <AppSpinner v-if="removingId === person.id" :size="16" label="Убираем" />
           <button

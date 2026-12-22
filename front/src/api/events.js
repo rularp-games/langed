@@ -98,7 +98,7 @@ function eventPayload(data) {
 /** Тело прогона в расписании: город и проведение backend подставляет сам. */
 function scheduleRunPayload(data) {
   const { city_id: _city, convention_event_id: _event, ...payload } = runPayload(data)
-  return payload
+  return compact({ ...payload, master_ids: data.masterIds })
 }
 
 /** Тело общего события: date — локальное время города без пояса. */
@@ -157,11 +157,9 @@ export const eventsApi = {
 
   // --- Расписание ---
 
-  /** Обязательны gameId, date; необязательны duration, roomIds, maxPlayers, registrationOpen. @returns прогон (вид расписания) */
-  /** asMaster — организатор сам становится мастером прогона; без него прогон создаётся без мастеров. */
+  /** Обязательны gameId, date; необязательны duration, roomIds, masterIds, maxPlayers, registrationOpen. @returns прогон (вид расписания) */
   async addRun(id, data) {
-    const payload = { ...scheduleRunPayload(data), as_master: Boolean(data.asMaster) }
-    return normalizeRun(await api.post(`${base(id)}/add_run/`, payload))
+    return normalizeRun(await api.post(`${base(id)}/add_run/`, scheduleRunPayload(data)))
   },
 
   async updateRun(id, runId, data) {

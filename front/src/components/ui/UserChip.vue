@@ -5,6 +5,8 @@ import AppAvatar from './AppAvatar.vue'
 defineProps({
   name: { type: String, required: true },
   src: { type: String, default: '' },
+  /** Внешняя ссылка на человека (профиль ВКонтакте). */
+  href: { type: String, default: '' },
   /** Размер аватара в пикселях. */
   size: { type: Number, default: 24 },
 })
@@ -13,7 +15,8 @@ defineProps({
 <template>
   <span class="user-chip">
     <AppAvatar :name="name" :src="src" :size="size" />
-    <span class="user-chip__name">{{ name }}</span>
+    <a v-if="href" :href="href" target="_blank" rel="noopener noreferrer nofollow" class="user-chip__name">{{ name }}</a>
+    <span v-else class="user-chip__name">{{ name }}</span>
   </span>
 </template>
 
